@@ -9,7 +9,7 @@ const STEM_ORDER = ['vocals', 'drums', 'bass', 'guitar', 'piano', 'other', 'inst
 let state = null;
 let tab = null;
 let timerHandle = null;
-let rangeMode = 'full';
+let mode = 'full'; // 'full' = fetch whole track, 'record' = record a section
 
 // ------------------------------------------------------------------ utils ---
 
@@ -27,14 +27,6 @@ function fmt(sec, decimals = false) {
   const rest = s - m * 60;
   const secStr = decimals ? rest.toFixed(1).padStart(4, '0') : String(Math.floor(rest)).padStart(2, '0');
   return `${m}:${secStr}`;
-}
-
-// "83", "1:23", "1:23.5", "1:02:03" → seconds (null when empty/invalid)
-function parseTime(text) {
-  const t = (text || '').trim();
-  if (!t) return null;
-  if (!/^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(t)) return NaN;
-  return t.split(':').reduce((acc, part) => acc * 60 + parseFloat(part), 0);
 }
 
 function cleanTitle(t) {
@@ -56,18 +48,6 @@ function youtubeVideoUrl(url) {
   } catch {
     return null;
   }
-}
-
-async function videoCurrentTime() {
-  const [res] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: () => {
-      const v = document.querySelector('video');
-      return v ? v.currentTime : null;
-    },
-  });
-  if (res?.result == null) throw new Error('No video found on this page');
-  return res.result;
 }
 
 async function checkServer() {
@@ -448,10 +428,19 @@ const player = {
 
 // ------------------------------------------------------------------- init ---
 
-function setRange(mode) {
-  rangeMode = mode;
-  document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.range === mode));
-  $('section-fields').hidden = mode !== 'section';
+const MODE_HINTS = {
+  full: 'Grabs the whole track straight from YouTube. No need to play it.',
+  record: 'Hit start, then play the part you want on the page. Stop when you have it.',
+};
+
+function setMode(next, videoUrl) {
+  mode = videoUrl ? next : 'record';
+  localStorage.setItem('mode', mode);
+  document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  $('btn-go').textContent = mode === 'full' ? 'Split stems' : 'Start recording';
+  $('mode-hint').textContent = videoUrl
+    ? MODE_HINTS[mode]
+    : `Not a YouTube video page, so only recording works here. ${MODE_HINTS.record}`;
 }
 
 async function init() {
@@ -460,68 +449,24 @@ async function init() {
   state = await send('getState');
 
   $('track').textContent = cleanTitle(state.status === 'idle' ? tab?.title : state.title) || 'No tab';
-  if (!videoUrl) {
-    $('btn-grab').disabled = true;
-    $('btn-grab').textContent = 'Split stems (open a YouTube video)';
-    $('range-section').disabled = true;
-    $('idle-hint').textContent =
-      'Not a YouTube video page – you can still record whatever this tab is playing.';
-  } else {
-    $('idle-hint').textContent = 'Grabs the audio straight from YouTube – no need to play it through.';
-  }
+  $('mode-full').disabled = !videoUrl;
+  setMode(localStorage.getItem('mode') || 'full', videoUrl);
   render();
   checkServer();
 
   // --- idle ---
-  document.querySelectorAll('.seg-btn').forEach((b) => (b.onclick = () => setRange(b.dataset.range)));
-  const setNow = (input) => async () => {
-    try {
-      input.value = fmt(await videoCurrentTime(), true);
-    } catch (e) {
-      $('idle-hint').textContent = e.message;
-    }
-  };
-  $('set-start').onclick = setNow($('start'));
-  $('set-end').onclick = setNow($('end'));
+  document.querySelectorAll('.seg-btn').forEach((b) => (b.onclick = () => setMode(b.dataset.mode, videoUrl)));
 
-  $('btn-grab').onclick = async () => {
-    let start = null;
-    let end = null;
-    if (rangeMode === 'section') {
-      start = parseTime($('start').value);
-      end = parseTime($('end').value);
-      if (Number.isNaN(start) || Number.isNaN(end)) {
-        $('idle-hint').textContent = 'Times look like 1:23 or 1:23.5';
-        return;
-      }
-      if (start != null && end != null && end <= start) {
-        $('idle-hint').textContent = 'End needs to be after start.';
-        return;
-      }
-    }
+  $('btn-go').onclick = async () => {
     if (!(await checkServer())) {
       return showError(new Error('Start the separation server first:  server/run.sh'));
     }
+    const model = $('model').value;
     try {
-      state = await send('grab', {
-        url: videoUrl,
-        title: tab.title,
-        model: $('model').value,
-        start,
-        end,
-      });
-      render();
-    } catch (e) {
-      showError(e);
-    }
-  };
-
-  $('btn-record').onclick = async () => {
-    if (!(await checkServer())) {
-      return showError(new Error('Start the separation server first:  server/run.sh'));
-    }
-    try {
-      state = await send('start', { tabId: tab.id, title: tab.title, model: $('model').value });
+      state =
+        mode === 'full'
+          ? await send('grab', { url: videoUrl, title: tab.title, model })
+          : await send('start', { tabId: tab.id, title: tab.title, model });
       render();
     } catch (e) {
       showError(e);

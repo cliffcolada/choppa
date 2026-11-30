@@ -8,15 +8,11 @@
     "offscreen",
     "storage",
     "downloads",
-    "activeTab",
-    "scripting"
+    "activeTab"
   ],
   "host_permissions": [
     "http://127.0.0.1:8765/*",
-    "http://localhost:8765/*",
-    "https://www.youtube.com/*",
-    "https://music.youtube.com/*",
-    "https://m.youtube.com/*"
+    "http://localhost:8765/*"
   ],
   "background": {
     "service_worker": "background.js"

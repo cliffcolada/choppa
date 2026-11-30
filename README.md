@@ -1,15 +1,15 @@
 # Chrome Sampler
 
-A Chrome extension for sampling music from YouTube. You can split any track, or just a section of it, into stems (vocals, drums, bass, guitar, piano and other). It also detects the BPM and key, gives each stem a waveform you can scrub through, and lets you download the ones you want as WAV files.
+A Chrome extension for sampling music from YouTube. You can split a whole track, or a section you record, into stems (vocals, drums, bass, guitar, piano and other). It also detects the BPM and key, gives each stem a waveform you can scrub through, and lets you download the ones you want as WAV files.
 
 <p align="center"><img src="docs/screenshot.png" width="373" alt="Chrome Sampler popup showing six stems with waveforms"></p>
 
 Stem splitting uses [Demucs](https://github.com/facebookresearch/demucs), Meta's open-source source-separation model. It runs in a small server **on your own machine**, so nothing is uploaded to anyone.
 
 ```
-YouTube tab ──video URL──▶ local server ──yt-dlp──▶ audio (whole track or a section)
+YouTube tab ──video URL──▶ local server ──yt-dlp──▶ audio (whole track)
      │                          │
-     └─(fallback) tab capture ─▶│  Demucs ──▶ vocals · drums · bass · guitar · piano · other
+     └─ record a section ──────▶│  Demucs ──▶ vocals · drums · bass · guitar · piano · other
                                 ▼
           popup: waveform player (click/drag to seek) · download each stem as WAV
 ```
@@ -72,8 +72,10 @@ The popup header shows a green light when it can reach the server.
    - **4 stems (fast)**: vocals, drums, bass, other
    - **4 stems (best quality)**: the same stems, about 4× slower
    - **6 stems**: adds guitar and piano
-3. Pick **Whole track**, or **Section** with a start and end time (`1:23`, `1:23.5`). Pause the video where you want and hit **Now** to fill in the current time. A section splits much faster than a whole track.
-4. Hit **Split stems**. The audio comes straight from YouTube, so you don't need to play it through. Watch the progress, or close the popup; the icon shows a tick when it's done.
+3. Under **Get the audio**, pick one:
+   - **Whole track**: hit **Split stems**. The audio comes straight from YouTube, so you don't need to play it.
+   - **Record a section**: hit **Start recording**, play the part you want on the page, then open the extension again and hit **Stop & split**. The popup can close while it records. This also works on sites other than YouTube.
+4. Watch the progress, or close the popup; the icon shows a tick when it's done.
 5. In the player:
    - Click or drag any waveform to jump to that point.
    - Switch stems without losing your place.
@@ -84,8 +86,6 @@ The popup header shows a green light when it can reach the server.
 7. Download single stems with **WAV**, or use **Download all**. Files go to `Downloads/Chrome Sampler/<track title>/`, named like `Track - drums - 124bpm Am.wav`.
 
 Besides the model's stems, you also get **Instrumental** (everything except vocals) and the **Full mix**.
-
-**Record tab audio instead** works on any site, not just YouTube. It records in real time while the tab plays.
 
 ## BPM and key detection
 
@@ -118,8 +118,8 @@ Environment variables for `server/server.py`:
   server/.venv/bin/pip install -U yt-dlp
   ```
   Also make sure Node.js is installed.
-- **Age-restricted or members-only videos** can't be fetched. Use **Record tab audio instead**.
-- **No sound while recording tab audio**: the extension routes the audio back to your speakers. If it stays silent, reload the YouTube tab and try again.
+- **Age-restricted or members-only videos** can't be fetched. Use **Record a section** instead.
+- **No sound while recording**: the extension routes the audio back to your speakers. If it stays silent, reload the YouTube tab and try again.
 
 ## Legal
 

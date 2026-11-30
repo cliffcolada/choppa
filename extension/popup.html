@@ -21,33 +21,19 @@
         <option value="htdemucs_6s">6 stems – + guitar &amp; piano</option>
       </select>
 
-      <label>Range</label>
+      <label>Get the audio</label>
       <div class="seg" role="radiogroup">
-        <button id="range-full" class="seg-btn on" data-range="full">Whole track</button>
-        <button id="range-section" class="seg-btn" data-range="section">Section</button>
+        <button id="mode-full" class="seg-btn on" data-mode="full">Whole track</button>
+        <button id="mode-record" class="seg-btn" data-mode="record">Record a section</button>
       </div>
-      <div id="section-fields" class="section-fields" hidden>
-        <div class="tf">
-          <span>Start</span>
-          <input id="start" placeholder="0:00" />
-          <button id="set-start" class="ghost small" title="Use the video's current time">Now</button>
-        </div>
-        <div class="tf">
-          <span>End</span>
-          <input id="end" placeholder="end" />
-          <button id="set-end" class="ghost small" title="Use the video's current time">Now</button>
-        </div>
-        <p class="hint">Splitting just a section is much quicker. Pause the video where you want it and hit Now.</p>
-      </div>
-
-      <button id="btn-grab" class="primary">Split stems</button>
-      <button id="btn-record" class="ghost">Record tab audio instead</button>
-      <p id="idle-hint" class="hint"></p>
+      <p id="mode-hint" class="hint"></p>
+      <button id="btn-go" class="primary">Split stems</button>
     </section>
 
     <!-- recording -->
     <section id="view-recording" hidden>
       <div class="rec"><span class="dot"></span> REC <span id="timer">0:00</span></div>
+      <p class="hint">Play the part you want on the page, then come back here and stop. The popup can close while it records.</p>
       <button id="btn-stop" class="primary">Stop &amp; split</button>
       <button id="btn-cancel" class="ghost">Cancel</button>
     </section>
