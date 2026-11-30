@@ -122,6 +122,7 @@ function render() {
     case 'done':
       show('done');
       if (renderedStatus !== 'done') player.load(s);
+      renderMeta();
       break;
     case 'error':
       show('error');
@@ -144,6 +145,7 @@ function renderProgress() {
     text = `Fetching audio from YouTube… ${pct}%`;
     determinate = true;
   } else if (s.jobStatus === 'loading_model') text = 'Loading model (first run downloads ~80 MB)…';
+  else if (s.jobStatus === 'analysing') text = 'Detecting BPM and key…';
   else if (s.jobStatus === 'separating') {
     const len = s.duration ? ` ${fmt(s.duration)} of audio` : '';
     text = `Splitting${len} into stems… ${pct}%`;
@@ -152,6 +154,40 @@ function renderProgress() {
   $('processing-text').textContent = text;
   fill.classList.toggle('indeterminate', !determinate);
   fill.style.width = determinate ? `${pct}%` : '';
+}
+
+// ------------------------------------------------------------- bpm / key ---
+
+function shownBpm() {
+  const bpm = state.analysis?.bpm;
+  if (!bpm) return null;
+  const v = bpm * (state.bpmMul || 1);
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+function renderMeta() {
+  const a = state.analysis;
+  $('meta').hidden = !a || (!a.bpm && !a.key);
+  if (!a) return;
+  $('m-bpm').textContent = shownBpm() ?? '—';
+  $('m-key').textContent = a.key ?? '—';
+  $('m-cam').textContent = a.camelot ?? '—';
+  const mul = state.bpmMul || 1;
+  $('bpm-half').disabled = !a.bpm || (a.bpm * mul) / 2 < 40;
+  $('bpm-double').disabled = !a.bpm || a.bpm * mul * 2 > 300;
+  $('m-key').title = a.alternative ? `Click to copy · could also be ${a.alternative}` : 'Click to copy';
+}
+
+async function copyValue(btn) {
+  const text = btn.textContent;
+  if (!text || text === '—') return;
+  try {
+    await navigator.clipboard.writeText(text);
+    btn.classList.add('copied');
+    setTimeout(() => btn.classList.remove('copied'), 900);
+  } catch {
+    /* clipboard can be blocked; ignore */
+  }
 }
 
 // ----------------------------------------------------------------- player ---
@@ -509,6 +545,13 @@ async function init() {
   };
 
   // --- done ---
+  for (const id of ['m-bpm', 'm-key', 'm-cam']) $(id).onclick = () => copyValue($(id));
+  const setMul = async (f) => {
+    state = await send('setBpmMul', { mul: (state.bpmMul || 1) * f });
+    renderMeta();
+  };
+  $('bpm-half').onclick = () => setMul(0.5);
+  $('bpm-double').onclick = () => setMul(2);
   $('tp-play').onclick = () => player.toggle();
   $('tp-back').onclick = () => player.nudge(-5);
   $('tp-fwd').onclick = () => player.nudge(5);

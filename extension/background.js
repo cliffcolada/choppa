@@ -14,6 +14,8 @@ const DEFAULT_STATE = {
   jobStatus: null,
   progress: 0,
   stems: [],
+  analysis: null, // { bpm, key, key_short, camelot, alternative, ... }
+  bpmMul: 1, // user's ½× / 2× correction
   error: null,
 };
 
@@ -131,7 +133,7 @@ async function pollJob(jobId) {
       if (!r.ok) throw new Error(`Server returned ${r.status}`);
       const job = await r.json();
       if (job.status === 'done') {
-        await setState({ status: 'done', stems: job.stems, duration: job.duration });
+        await setState({ status: 'done', stems: job.stems, duration: job.duration, analysis: job.analysis || null });
         chrome.action.setBadgeText({ text: '✓' });
         chrome.action.setBadgeBackgroundColor({ color: '#d4f25a' });
         chrome.action.setBadgeTextColor?.({ color: '#0e0e0f' });
@@ -162,9 +164,14 @@ async function downloadStem(stem) {
   const state = await getState();
   if (!state.jobId) throw new Error('Nothing to download');
   const folder = sanitize(state.title);
+  const a = state.analysis;
+  const tags = [];
+  if (a?.bpm) tags.push(`${+(a.bpm * (state.bpmMul || 1)).toFixed(1)}bpm`);
+  if (a?.key_short) tags.push(a.key_short);
+  const suffix = tags.length ? ` - ${tags.join(' ')}` : '';
   await chrome.downloads.download({
     url: `${SERVER}/jobs/${state.jobId}/${stem}.wav`,
-    filename: `Chrome Sampler/${folder}/${folder} - ${stem}.wav`,
+    filename: `Chrome Sampler/${folder}/${folder} - ${stem}${suffix}.wav`,
     saveAs: false,
   });
 }
@@ -178,6 +185,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     stop: () => stopRecording(),
     cancel: () => cancelRecording(),
     download: () => downloadStem(msg.stem),
+    setBpmMul: () => setState({ bpmMul: msg.mul }),
     reset: () => {
       chrome.action.setBadgeText({ text: '' });
       return setState({ ...DEFAULT_STATE });

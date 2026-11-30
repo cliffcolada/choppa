@@ -259,7 +259,21 @@ def separate(job_id: str, model_name: str):
         write_wav(job_dir / "instrumental.wav", instrumental, model.samplerate)
         stems.append("instrumental")
 
-    update_job(job_id, status="done", progress=1.0, stems=stems, finished=time.time())
+    update_job(job_id, status="analysing", progress=1.0)
+    info = None
+    try:
+        from analysis import analyse
+
+        info = analyse(
+            {name: src.detach().cpu().numpy() for name, src in zip(model.sources, sources)},
+            model.samplerate,
+        )
+        (job_dir / "analysis.json").write_text(json.dumps(info))
+    except Exception:  # noqa: BLE001 – analysis is a bonus, never fail the job
+        traceback.print_exc()
+
+    update_job(job_id, status="done", progress=1.0, stems=stems, analysis=info,
+               finished=time.time())
 
 
 def run_job(job_id: str, model_name: str, url: str | None = None,

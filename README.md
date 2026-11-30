@@ -1,6 +1,6 @@
 # Chrome Sampler
 
-A Chrome extension for sampling music from YouTube. You can split any track, or just a section of it, into stems (vocals, drums, bass, guitar, piano and other). Each stem gets a waveform you can scrub through, and you can download the ones you want as WAV files.
+A Chrome extension for sampling music from YouTube. You can split any track, or just a section of it, into stems (vocals, drums, bass, guitar, piano and other). It also detects the BPM and key, gives each stem a waveform you can scrub through, and lets you download the ones you want as WAV files.
 
 <p align="center"><img src="docs/screenshot.png" width="373" alt="Chrome Sampler popup showing six stems with waveforms"></p>
 
@@ -78,11 +78,23 @@ The popup header shows a green light when it can reach the server.
    - Click or drag any waveform to jump to that point.
    - Switch stems without losing your place.
    - Keys: `space` play/pause, `←`/`→` ±5 s (`shift` for ±1 s), `1`–`8` pick a stem.
-6. Download single stems with **WAV**, or use **Download all**. Files go to `Downloads/Chrome Sampler/<track title>/`.
+6. Check the **BPM**, **Key** and **Camelot** code above the stems. Click any of them to copy it.
+   - If the tempo comes out at half or double what you hear, use **½** or **2×** to fix it.
+   - Hover over the key to see the next most likely key.
+7. Download single stems with **WAV**, or use **Download all**. Files go to `Downloads/Chrome Sampler/<track title>/`, named like `Track - drums - 124bpm Am.wav`.
 
 Besides the model's stems, you also get **Instrumental** (everything except vocals) and the **Full mix**.
 
 **Record tab audio instead** works on any site, not just YouTube. It records in real time while the tab plays.
+
+## BPM and key detection
+
+Detection runs on the separated stems, which makes it more reliable than working on a full mix:
+
+- **Tempo** comes from the drums stem. Kicks and snares count more than hi-hats, so it doesn't lock onto double time.
+- **Key** comes from everything except the drums. Their combined notes are compared against major and minor key profiles (Krumhansl–Kessler).
+
+It's an estimate. Tracks without drums, with tempo changes or with ambiguous harmony can come out wrong. Relative keys are the most common mix-up (A minor vs C major); they share the same Camelot number.
 
 ## Speed
 
