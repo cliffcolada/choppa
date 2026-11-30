@@ -32,7 +32,7 @@ import soundfile as sf
 import torch
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 HOST = os.environ.get("SAMPLER_HOST", "127.0.0.1")
@@ -368,10 +368,34 @@ def stem_path(job_id: str, stem: str) -> Path:
 
 
 @app.get("/jobs/{job_id}/{stem}.wav")
-def get_stem(job_id: str, stem: str):
-    # FileResponse supports HTTP Range requests, so the player can seek.
-    return FileResponse(stem_path(job_id, stem), media_type="audio/wav",
-                        filename=f"{stem}.wav")
+def get_stem(job_id: str, stem: str, start: float | None = None, end: float | None = None):
+    path = stem_path(job_id, stem)
+    if start is None and end is None:
+        # FileResponse supports HTTP Range requests, so the player can seek.
+        return FileResponse(path, media_type="audio/wav", filename=f"{stem}.wav")
+    return Response(slice_wav(path, start or 0.0, end), media_type="audio/wav",
+                    headers={"Content-Disposition": f'attachment; filename="{stem}-loop.wav"'})
+
+
+def slice_wav(path: Path, start: float, end: float | None) -> bytes:
+    """Sample-accurate cut with 2 ms edge fades so the loop doesn't click."""
+    import io
+
+    info = sf.info(path)
+    sr = info.samplerate
+    a = max(0, int(round(start * sr)))
+    b = info.frames if end is None else min(info.frames, int(round(end * sr)))
+    if b - a < int(0.05 * sr):
+        raise HTTPException(400, "Loop is too short")
+    data, _ = sf.read(path, start=a, stop=b, dtype="float32", always_2d=True)
+    fade = min(len(data) // 4, int(0.002 * sr))
+    if fade > 1:
+        ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)[:, None]
+        data[:fade] *= ramp
+        data[-fade:] *= ramp[::-1]
+    buf = io.BytesIO()
+    sf.write(buf, data, sr, format="WAV", subtype="PCM_24")
+    return buf.getvalue()
 
 
 @app.get("/jobs/{job_id}/{stem}/peaks")

@@ -97,7 +97,7 @@ def detect_bpm(audio: np.ndarray, sr: int, lo: float = 60.0, hi: float = 200.0) 
     fps = sr_d / hop
     mag = _stft_mag(x, n_fft, hop)
     if len(mag) < 4:
-        return {"bpm": None, "confidence": 0.0}
+        return {"bpm": None, "confidence": 0.0, "beats": [], "downbeat_scores": [0.0] * 4}
 
     # Spectral-flux onset envelope on a log-compressed spectrogram, split into
     # bands. Kicks/snares (low/mid) mark the beat; hi-hats (high) often tick
@@ -107,6 +107,7 @@ def detect_bpm(audio: np.ndarray, sr: int, lo: float = 60.0, hi: float = 200.0) 
     freqs = np.fft.rfftfreq(n_fft, 1.0 / sr_d)
     flux = np.zeros(len(diff))
     beat_flux = np.zeros(len(diff))  # kick + snare only
+    bands_lin = []  # [kick band, snare band] linear flux, for downbeats
     for f_lo, f_hi, weight in ((0, 200, 1.0), (200, 2500, 0.8), (2500, sr_d / 2 + 1, 0.3)):
         band = diff[:, (freqs >= f_lo) & (freqs < f_hi)].sum(axis=1)
         band = band / (band.std() + 1e-9)
@@ -116,13 +117,15 @@ def detect_bpm(audio: np.ndarray, sr: int, lo: float = 60.0, hi: float = 200.0) 
             # quiet hats that leak into these bands.
             sel = (freqs >= f_lo) & (freqs < f_hi)
             lin = np.maximum(0.0, np.diff(mag[:, sel], axis=0)).sum(axis=1)
-            beat_flux += lin / (lin.std() + 1e-9)
+            lin = lin / (lin.std() + 1e-9)
+            beat_flux += lin
+            bands_lin.append(lin)
     # Remove slow trends, keep the transients.
     k = max(1, int(fps * 0.5))
     trend = np.convolve(flux, np.ones(k) / k, mode="same")
     env = np.maximum(0.0, flux - trend)
     if env.max() <= 0:
-        return {"bpm": None, "confidence": 0.0}
+        return {"bpm": None, "confidence": 0.0, "beats": [], "downbeat_scores": [0.0] * 4}
     env = (env - env.mean()) / (env.std() + 1e-9)
 
     # Autocorrelation via FFT.
@@ -134,7 +137,7 @@ def detect_bpm(audio: np.ndarray, sr: int, lo: float = 60.0, hi: float = 200.0) 
     min_lag = int(np.floor(fps * 60.0 / hi))
     max_lag = min(n - 2, int(np.ceil(fps * 60.0 / lo)))
     if max_lag <= min_lag + 2:
-        return {"bpm": None, "confidence": 0.0}
+        return {"bpm": None, "confidence": 0.0, "beats": [], "downbeat_scores": [0.0] * 4}
     lags = np.arange(min_lag, max_lag + 1)
     bpms = 60.0 * fps / lags
 
@@ -157,12 +160,103 @@ def detect_bpm(audio: np.ndarray, sr: int, lo: float = 60.0, hi: float = 200.0) 
     if bpm / 2 >= lo and _offbeats_empty(beat_flux, lag):
         bpm /= 2
 
-    # Snap to the nearest whole BPM when it's very close (most produced music).
+    exact = bpm
+    # Snap the displayed value to the nearest whole BPM when it's very close
+    # (most produced music). The beat grid below uses the exact value.
     if abs(bpm - round(bpm)) < 0.35:
         bpm = float(round(bpm))
 
     confidence = float(np.clip(score[i] / (np.abs(score).max() + 1e-9), 0, 1))
-    return {"bpm": round(bpm, 1), "confidence": round(confidence, 2)}
+    beats, phase_scores = track_beats(env, fps, exact, bands_lin[0], bands_lin[1])
+    # Frame i of the flux is the change from STFT frame i to i+1; that onset
+    # sits around the start of frame i+1's window (calibrated on test tracks).
+    offset = (hop + n_fft * ONSET_POS) / sr_d
+    times = [round(float(b / fps + offset), 4) for b in beats]
+    return {
+        "bpm": round(bpm, 1),
+        "confidence": round(confidence, 2),
+        "beats": times,
+        "downbeat_scores": phase_scores,
+    }
+
+
+ONSET_POS = 0.84  # where in the analysis window an onset registers (calibrated)
+
+
+def track_beats(env: np.ndarray, fps: float, bpm: float, kick: np.ndarray, snare: np.ndarray):
+    """Dynamic-programming beat tracker (Ellis, 2007): pick beat frames that
+    land on strong onsets while keeping spacing close to the tempo.
+    Returns (beat frames as floats, drum-based downbeat score for each of the
+    4 possible bar phases)."""
+    period = fps * 60.0 / bpm
+    n = len(env)
+    if n < 2 * period:
+        return [], [0.0] * 4
+
+    # Light smoothing so beats can sit slightly off a single frame.
+    w = max(1, int(round(period / 32)))
+    g = np.exp(-0.5 * (np.arange(-2 * w, 2 * w + 1) / w) ** 2)
+    local = np.convolve(np.maximum(env, 0), g / g.sum(), mode="same")
+    local /= local.std() + 1e-9
+
+    tightness = 100.0
+    lo, hi = int(round(period / 2)), int(round(2 * period))
+    offsets = np.arange(lo, hi + 1)
+    penalty = -tightness * np.log(offsets / period) ** 2
+
+    cum = np.zeros(n)
+    back = np.full(n, -1)
+    for i in range(n):
+        prev = i - offsets
+        ok = prev >= 0
+        if ok.any():
+            cand = cum[prev[ok]] + penalty[ok]
+            j = int(np.argmax(cand))
+            if cand[j] > 0:
+                cum[i] = local[i] + cand[j]
+                back[i] = prev[ok][j]
+                continue
+        cum[i] = local[i]
+
+    # Last beat: the latest strong local maximum of the cumulative score.
+    peaks = np.flatnonzero((cum[1:-1] > cum[:-2]) & (cum[1:-1] >= cum[2:])) + 1
+    if len(peaks) == 0:
+        return [], [0.0] * 4
+    good = peaks[cum[peaks] >= 0.5 * np.median(cum[peaks])]
+    i = int(good[-1]) if len(good) else int(peaks[-1])
+    frames = []
+    while i >= 0:
+        frames.append(i)
+        i = int(back[i])
+    frames = frames[::-1]
+
+    # Drop leading/trailing beats in silence.
+    strength = local[frames]
+    thresh = 0.1 * np.percentile(strength, 90)
+    keep = np.flatnonzero(strength > thresh)
+    if len(keep):
+        frames = frames[keep[0]:keep[-1] + 1]
+
+    # Sub-frame refinement: centre each beat on the nearby onset peak.
+    refined = []
+    r = max(1, int(round(period / 8)))
+    for f in frames:
+        a, b = max(1, f - r), min(n - 2, f + r)
+        j = a + int(np.argmax(env[a:b + 1]))
+        y0, y1, y2 = env[j - 1], env[j], env[j + 1]
+        d = y0 - 2 * y1 + y2
+        refined.append(j + (0.5 * (y0 - y2) / d if abs(d) > 1e-9 else 0.0))
+
+    # Downbeat: which of the 4 positions in a bar has the most kick and least
+    # snare (kick on 1, snare on 2 and 4 in most styles).
+    def at(sig, fr):
+        return float(sig[max(0, min(len(sig) - 1, int(round(fr))))])
+
+    scores = []
+    for phase in range(4):
+        sel = refined[phase::4]
+        scores.append(sum(at(kick, f) - 0.6 * at(snare, f) for f in sel) / max(1, len(sel)))
+    return refined, scores
 
 
 # --------------------------------------------------------------------- key ---
@@ -230,6 +324,47 @@ def detect_key(audio: np.ndarray, sr: int) -> dict:
     }
 
 
+def chord_change_scores(audio: np.ndarray, sr: int, beats: list[float]) -> list[float]:
+    """How much the harmony changes at each bar phase. Chords and bass notes
+    usually change on beat 1, so the phase with the most change is likely
+    the downbeat."""
+    if len(beats) < 12:
+        return [0.0] * 4
+    x = _mono(audio)
+    step = max(1, sr // 11025)
+    x = x[::step]
+    sr_d = sr / step
+    n_fft, hop = 4096, 512
+    mag = _stft_mag(x, n_fft, hop)
+    freqs = np.fft.rfftfreq(n_fft, 1.0 / sr_d)
+    band = (freqs >= 40.0) & (freqs <= 2000.0)
+    midi = 69 + 12 * np.log2(freqs[band] / 440.0)
+    pcs = np.round(midi).astype(int) % 12
+    spec = np.sqrt(mag[:, band])
+    chroma_f = np.stack([spec[:, pcs == pc].sum(axis=1) for pc in range(12)], axis=1)
+    centre = n_fft / 2 / sr_d
+
+    def seg(t0, t1):
+        a = int(max(0, (t0 - centre) * sr_d / hop))
+        b = int(max(a + 1, (t1 - centre) * sr_d / hop))
+        v = chroma_f[a:b].mean(axis=0) if b <= len(chroma_f) else None
+        return None if v is None or not np.isfinite(v).all() else v
+
+    change = np.zeros(len(beats))
+    for i in range(2, len(beats) - 2):
+        before, after = seg(beats[i - 2], beats[i]), seg(beats[i], beats[i + 2])
+        if before is None or after is None:
+            continue
+        cos = before @ after / (np.linalg.norm(before) * np.linalg.norm(after) + 1e-9)
+        change[i] = 1.0 - cos
+    return [float(change[p::4].mean()) for p in range(4)]
+
+
+def _z(v):
+    v = np.asarray(v, dtype=float)
+    return (v - v.mean()) / (v.std() + 1e-9) if v.std() > 1e-9 else np.zeros_like(v)
+
+
 def analyse(stems: dict[str, np.ndarray], sr: int) -> dict:
     """stems: name → (channels, samples). Returns BPM + key info."""
     mix = sum(stems.values())
@@ -239,9 +374,18 @@ def analyse(stems: dict[str, np.ndarray], sr: int) -> dict:
 
     tempo = detect_bpm(drums if drums is not None and np.abs(drums).max() > 1e-3 else mix, sr)
     key = detect_key(harmonic, sr)
+
+    # Downbeat = drums say "kick, no snare" + harmony says "chord change".
+    beats = tempo.get("beats", [])
+    drum_scores = tempo.get("downbeat_scores", [0.0] * 4)
+    harm_scores = chord_change_scores(harmonic, sr, beats) if pitched else [0.0] * 4
+    combined = _z(drum_scores) + 1.2 * _z(harm_scores)
+    downbeat = int(np.argmax(combined)) if len(beats) >= 4 else 0
     return {
         "bpm": tempo["bpm"],
         "bpm_confidence": tempo["confidence"],
+        "beats": tempo.get("beats", []),
+        "downbeat": downbeat,
         **{k: v for k, v in key.items() if k != "confidence"},
         "key_confidence": key.get("confidence"),
     }

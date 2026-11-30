@@ -160,7 +160,7 @@ function sanitize(name) {
     .slice(0, 80) || 'sample';
 }
 
-async function downloadStem(stem) {
+async function downloadStem(stem, loop) {
   const state = await getState();
   if (!state.jobId) throw new Error('Nothing to download');
   const folder = sanitize(state.title);
@@ -168,9 +168,11 @@ async function downloadStem(stem) {
   const tags = [];
   if (a?.bpm) tags.push(`${+(a.bpm * (state.bpmMul || 1)).toFixed(1)}bpm`);
   if (a?.key_short) tags.push(a.key_short);
+  if (loop) tags.push(`${loop.bars} bar${loop.bars > 1 ? 's' : ''}`);
   const suffix = tags.length ? ` - ${tags.join(' ')}` : '';
+  const range = loop ? `?start=${loop.start}&end=${loop.end}` : '';
   await chrome.downloads.download({
-    url: `${SERVER}/jobs/${state.jobId}/${stem}.wav`,
+    url: `${SERVER}/jobs/${state.jobId}/${stem}.wav${range}`,
     filename: `Chrome Sampler/${folder}/${folder} - ${stem}${suffix}.wav`,
     saveAs: false,
   });
@@ -184,7 +186,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     grab: () => grabFromYouTube(msg),
     stop: () => stopRecording(),
     cancel: () => cancelRecording(),
-    download: () => downloadStem(msg.stem),
+    download: () => downloadStem(msg.stem, msg.loop),
     setBpmMul: () => setState({ bpmMul: msg.mul }),
     reset: () => {
       chrome.action.setBadgeText({ text: '' });

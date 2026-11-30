@@ -197,6 +197,7 @@ const player = {
     this.select(this.stems.includes('vocals') ? 'vocals' : this.stems[0], false);
     this.updateButton();
     for (const stem of this.stems) this.fetchPeaks(stem);
+    looper.reset();
   },
 
   url(stem) {
@@ -229,7 +230,7 @@ const player = {
       dl.textContent = 'WAV';
       dl.className = 'dl';
       dl.title = `Download ${this.label(stem)}`;
-      dl.onclick = () => send('download', { stem }).catch(showError);
+      dl.onclick = () => send('download', { stem, loop: looper.payload() }).catch(showError);
 
       li.append(name, canvas, dl);
       ul.append(li);
@@ -244,7 +245,10 @@ const player = {
       if (!r.ok) return;
       const data = await r.json();
       this.peaks[stem] = data.peaks;
-      if (!this.duration) this.duration = data.duration;
+      if (!this.duration) {
+        this.duration = data.duration;
+        looper.rebuild();
+      }
       this.draw(stem);
       this.updateTime();
     } catch {
@@ -320,6 +324,7 @@ const player = {
   play() {
     const a = this.current;
     if (!a) return;
+    if (looper.active && !looper.contains(this.pos)) this.seek(looper.start);
     a.play().catch((e) => console.warn(e));
     this.loop();
   },
@@ -343,6 +348,10 @@ const player = {
     cancelAnimationFrame(this.raf);
     const step = () => {
       if (this.current && !this.dragging) this.pos = this.current.currentTime;
+      if (looper.active && this.playing && !this.dragging && this.pos >= looper.end - 0.005) {
+        this.seekAudio(this.current, looper.start);
+        this.pos = looper.start;
+      }
       this.drawAll();
       this.updateTime();
       if (this.playing || this.dragging) this.raf = requestAnimationFrame(step);
@@ -354,13 +363,20 @@ const player = {
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     if (stem !== this.active) this.select(stem);
-    const wasPlaying = this.playing;
-    this.dragging = { wasPlaying };
     const toTime = (ev) => {
       const r = canvas.getBoundingClientRect();
       const x = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
       return x * (this.duration || 0);
     };
+    // With a loop on, clicking outside it moves the loop to that bar.
+    if (looper.active && !looper.contains(toTime(e))) {
+      looper.placeAt(toTime(e));
+      this.seek(looper.start);
+      if (this.playing) this.loop();
+      return;
+    }
+    const wasPlaying = this.playing;
+    this.dragging = { wasPlaying };
     this.seek(toTime(e));
     canvas.onpointermove = (ev) => this.seek(toTime(ev));
     canvas.onpointerup = canvas.onpointercancel = (ev) => {
@@ -406,6 +422,20 @@ const player = {
 
     const peaks = this.peaks[stem];
     const mid = h / 2;
+    if (looper.active && this.duration) {
+      const x0 = (looper.start / this.duration) * w;
+      const x1 = (looper.end / this.duration) * w;
+      ctx.fillStyle = 'rgba(212, 242, 90, 0.10)';
+      ctx.fillRect(x0, 0, x1 - x0, h);
+      ctx.fillStyle = 'rgba(212, 242, 90, 0.55)';
+      for (const t of looper.barLinesInside()) {
+        ctx.fillRect((t / this.duration) * w, 0, dpr, h * 0.18);
+        ctx.fillRect((t / this.duration) * w, h * 0.82, dpr, h * 0.18);
+      }
+      ctx.fillStyle = accent;
+      ctx.fillRect(x0, 0, dpr, h);
+      ctx.fillRect(Math.max(0, x1 - dpr), 0, dpr, h);
+    }
     if (peaks?.length) {
       const bw = w / peaks.length;
       const max = Math.max(0.05, ...peaks);
@@ -426,6 +456,157 @@ const player = {
   },
 };
 
+// ------------------------------------------------------------------- loop ---
+
+// Beat grid for the current track, in seconds, with the bar phase.
+// Follows the user's ½× / 2× correction and is extended to cover the whole track.
+function buildGrid(analysis, duration, mul) {
+  let beats = (analysis?.beats || []).slice();
+  let d = analysis?.downbeat || 0;
+  if (beats.length < 2) {
+    if (!analysis?.bpm || !duration) return null;
+    const sp = 60 / analysis.bpm;
+    beats = [];
+    for (let t = 0; t < duration; t += sp) beats.push(t);
+    d = 0;
+  }
+  let m = mul || 1;
+  while (m < 0.999 && beats.length > 4) {
+    const p = d % 2;
+    beats = beats.filter((_, i) => i % 2 === p);
+    d = (d - p) / 2;
+    m *= 2;
+  }
+  while (m > 1.001) {
+    const nb = [];
+    beats.forEach((b, i) => {
+      nb.push(b);
+      if (i + 1 < beats.length) nb.push((b + beats[i + 1]) / 2);
+    });
+    beats = nb;
+    d *= 2;
+    m /= 2;
+  }
+  const avg = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+  const diffs = beats.slice(1).map((b, i) => b - beats[i]);
+  const spStart = avg(diffs.slice(0, 8));
+  const spEnd = avg(diffs.slice(-8));
+  while (beats[0] - spStart > -0.001) {
+    beats.unshift(beats[0] - spStart);
+    d += 1;
+  }
+  while (beats[beats.length - 1] < duration) beats.push(beats[beats.length - 1] + spEnd);
+  return { beats, downbeat: d % 4 };
+}
+
+const looper = {
+  bars: Number(localStorage.getItem('loopBars') || 0),
+  grid: null,
+  shift: 0, // user's beat nudge
+  startIdx: null,
+
+  get active() {
+    return this.bars > 0 && !!this.grid && this.startIdx != null;
+  },
+  get start() {
+    return Math.max(0, this.grid.beats[this.startIdx]);
+  },
+  get end() {
+    const i = this.startIdx + 4 * this.bars;
+    const b = this.grid.beats;
+    return Math.min(player.duration || Infinity, i < b.length ? b[i] : b[b.length - 1]);
+  },
+  contains(t) {
+    return this.active && t >= this.start - 0.001 && t < this.end;
+  },
+  isBarLine(i) {
+    return (((i - this.grid.downbeat - this.shift) % 4) + 4) % 4 === 0;
+  },
+  barLinesInside() {
+    if (!this.active) return [];
+    const out = [];
+    for (let i = this.startIdx + 4; i < this.startIdx + 4 * this.bars; i += 4) out.push(this.grid.beats[i]);
+    return out;
+  },
+
+  reset() {
+    this.shift = 0;
+    this.startIdx = null;
+    this.rebuild();
+  },
+
+  rebuild() {
+    const keepTime = this.active ? this.start : player.pos;
+    this.grid = buildGrid(state.analysis, player.duration, state.bpmMul || 1);
+    $('loopbar').hidden = !this.grid;
+    if (this.grid && this.bars > 0) this.placeAt(keepTime);
+    this.render();
+  },
+
+  placeAt(t) {
+    if (!this.grid) return;
+    const b = this.grid.beats;
+    let idx = null;
+    for (let i = 0; i < b.length; i++) {
+      if (!this.isBarLine(i)) continue;
+      if (b[i] <= t + 0.02) idx = i;
+      else {
+        if (idx == null) idx = i;
+        break;
+      }
+    }
+    if (idx == null) return;
+    // Keep the whole loop inside the track if possible.
+    while (idx + 4 * this.bars >= b.length && idx - 4 >= 0) idx -= 4;
+    this.startIdx = idx;
+    this.render();
+  },
+
+  setBars(n) {
+    this.bars = n;
+    localStorage.setItem('loopBars', String(n));
+    if (n > 0) {
+      if (!this.grid) this.grid = buildGrid(state.analysis, player.duration, state.bpmMul || 1);
+      if (!this.grid) return this.render();
+      this.placeAt(this.startIdx != null ? this.grid.beats[this.startIdx] : player.pos);
+      if (!this.contains(player.pos)) player.seek(this.start);
+    }
+    this.render();
+  },
+
+  // n beats: ±1 nudges the bar grid, ±4 moves the loop a whole bar.
+  shiftBeats(n) {
+    if (!this.active) return;
+    const next = this.startIdx + n;
+    if (next < 0 || next >= this.grid.beats.length - 1) return;
+    if (Math.abs(n) % 4 !== 0) this.shift += n;
+    this.startIdx = next;
+    if (!this.contains(player.pos)) player.seek(this.start);
+    this.render();
+  },
+
+  payload() {
+    if (!this.active) return null;
+    return { start: +this.start.toFixed(4), end: +this.end.toFixed(4), bars: this.bars };
+  },
+
+  render() {
+    document.querySelectorAll('#loop-seg .seg-btn').forEach((btn) =>
+      btn.classList.toggle('on', Number(btn.dataset.bars) === (this.grid ? this.bars : 0))
+    );
+    $('loop-detail').hidden = !this.active;
+    $('btn-all').textContent = this.active ? 'Download loops' : 'Download all';
+    document.querySelectorAll('#stems button.dl').forEach((b) => (b.textContent = this.active ? 'LOOP' : 'WAV'));
+    if (this.active) {
+      const first = ((this.grid.downbeat + this.shift) % 4 + 4) % 4;
+      const barNo = Math.floor((this.startIdx - first) / 4) + 1;
+      const len = this.end - this.start;
+      $('loop-info').textContent = `Bar ${barNo} · ${fmt(this.start, true)} → ${fmt(this.end, true)} · ${len.toFixed(2)}s`;
+    }
+    player.drawAll();
+  },
+};
+
 // ------------------------------------------------------------------- init ---
 
 const MODE_HINTS = {
@@ -436,7 +617,7 @@ const MODE_HINTS = {
 function setMode(next, videoUrl) {
   mode = videoUrl ? next : 'record';
   localStorage.setItem('mode', mode);
-  document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  document.querySelectorAll('#view-idle .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
   $('btn-go').textContent = mode === 'full' ? 'Split stems' : 'Start recording';
   $('mode-hint').textContent = videoUrl
     ? MODE_HINTS[mode]
@@ -455,7 +636,7 @@ async function init() {
   checkServer();
 
   // --- idle ---
-  document.querySelectorAll('.seg-btn').forEach((b) => (b.onclick = () => setMode(b.dataset.mode, videoUrl)));
+  document.querySelectorAll('#view-idle .seg-btn').forEach((b) => (b.onclick = () => setMode(b.dataset.mode, videoUrl)));
 
   $('btn-go').onclick = async () => {
     if (!(await checkServer())) {
@@ -494,14 +675,19 @@ async function init() {
   const setMul = async (f) => {
     state = await send('setBpmMul', { mul: (state.bpmMul || 1) * f });
     renderMeta();
+    looper.rebuild();
   };
+  document.querySelectorAll('#loop-seg .seg-btn').forEach((b) => (b.onclick = () => looper.setBars(Number(b.dataset.bars))));
+  $('nudge-l').onclick = () => looper.shiftBeats(-1);
+  $('nudge-r').onclick = () => looper.shiftBeats(1);
   $('bpm-half').onclick = () => setMul(0.5);
   $('bpm-double').onclick = () => setMul(2);
   $('tp-play').onclick = () => player.toggle();
   $('tp-back').onclick = () => player.nudge(-5);
   $('tp-fwd').onclick = () => player.nudge(5);
   $('btn-all').onclick = async () => {
-    for (const stem of state.stems) await send('download', { stem }).catch(showError);
+    const loop = looper.payload();
+    for (const stem of state.stems) await send('download', { stem, loop }).catch(showError);
   };
   const reset = async () => {
     player.stop();
@@ -519,6 +705,8 @@ async function init() {
       player.toggle();
     } else if (e.key === 'ArrowLeft') player.nudge(e.shiftKey ? -1 : -5);
     else if (e.key === 'ArrowRight') player.nudge(e.shiftKey ? 1 : 5);
+    else if (e.key === '[' && looper.active) looper.shiftBeats(-4);
+    else if (e.key === ']' && looper.active) looper.shiftBeats(4);
     else if (/^[1-9]$/.test(e.key)) {
       const stem = player.stems[Number(e.key) - 1];
       if (stem) player.select(stem);
