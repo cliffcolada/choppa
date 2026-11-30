@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Chrome Sampler – YouTube Stem Splitter",
+  "version": "0.2.0",
+  "description": "Split any YouTube track into stems (vocals, drums, bass, guitar, piano) with a local Demucs server, scrub them on a waveform and download WAVs.",
+  "permissions": [
+    "tabCapture",
+    "offscreen",
+    "storage",
+    "downloads",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8765/*",
+    "http://localhost:8765/*",
+    "https://www.youtube.com/*",
+    "https://music.youtube.com/*",
+    "https://m.youtube.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Chrome Sampler",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

@@ -1,0 +1,389 @@
+"""
+Chrome Sampler – local stem-separation server.
+
+Two ways to get audio in:
+  * POST /separate      – a WAV recorded by the extension (tab capture)
+  * POST /separate_url  – a YouTube URL; the audio is fetched with yt-dlp
+                          (much faster than recording in real time)
+
+Stems are split with Demucs (Meta's open-source source-separation model) and
+served back as WAVs, together with waveform peaks for the extension's player.
+
+Run:  python server.py        (listens on http://127.0.0.1:8765)
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+import torch
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+HOST = os.environ.get("SAMPLER_HOST", "127.0.0.1")
+PORT = int(os.environ.get("SAMPLER_PORT", "8765"))
+JOBS_DIR = Path(os.environ.get("SAMPLER_JOBS_DIR", Path(__file__).parent / "jobs"))
+JOBS_DIR.mkdir(parents=True, exist_ok=True)
+
+# Model presets offered to the extension.
+MODELS = {
+    "htdemucs": "4 stems – vocals, drums, bass, other (fast)",
+    "htdemucs_ft": "4 stems – fine-tuned, best quality (~4x slower)",
+    "htdemucs_6s": "6 stems – vocals, drums, bass, guitar, piano, other",
+}
+
+ALLOWED_HOSTS = re.compile(
+    r"^https?://((www|m|music)\.)?(youtube\.com|youtu\.be)/", re.IGNORECASE
+)
+
+
+def pick_device() -> str:
+    forced = os.environ.get("SAMPLER_DEVICE")
+    if forced:
+        return forced
+    if torch.cuda.is_available():
+        return "cuda"
+    # MPS is skipped by default: some Demucs FFT ops are unsupported/slow there.
+    return "cpu"
+
+
+DEVICE = pick_device()
+
+app = FastAPI(title="Chrome Sampler")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+jobs: dict[str, dict] = {}
+jobs_lock = threading.Lock()
+executor = ThreadPoolExecutor(max_workers=1)  # one job at a time
+_models: dict[str, torch.nn.Module] = {}
+
+
+def load_model(name: str):
+    from demucs.pretrained import get_model
+
+    if name not in _models:
+        model = get_model(name)
+        model.eval()
+        _models[name] = model
+    return _models[name]
+
+
+def update_job(job_id: str, **fields):
+    with jobs_lock:
+        if job_id in jobs:  # may have been cancelled/deleted
+            jobs[job_id].update(fields)
+
+
+def new_job(model: str, **extra) -> tuple[str, Path]:
+    job_id = uuid.uuid4().hex[:12]
+    job_dir = JOBS_DIR / job_id
+    job_dir.mkdir(parents=True)
+    with jobs_lock:
+        jobs[job_id] = {
+            "id": job_id,
+            "model": model,
+            "status": "queued",
+            "progress": 0.0,
+            "stems": [],
+            "created": time.time(),
+            **extra,
+        }
+    return job_id, job_dir
+
+
+# ---------------------------------------------------------------- progress ---
+
+
+class _ProgressShim:
+    """Stands in for the `tqdm` module inside demucs.apply so we can report
+    separation progress. Jobs run one at a time, so a single global is fine."""
+
+    job_id: str | None = None
+    passes_total = 1
+    pass_index = 0
+
+    @classmethod
+    def tqdm(cls, iterable, **_kwargs):
+        items = list(iterable)
+        total = max(1, len(items))
+        job_id, p = cls.job_id, cls.pass_index
+        for i, item in enumerate(items):
+            yield item
+            if job_id:
+                frac = (p + (i + 1) / total) / cls.passes_total
+                update_job(job_id, progress=round(min(frac, 1.0), 3))
+        cls.pass_index += 1
+
+
+def install_progress_shim():
+    import demucs.apply
+
+    demucs.apply.tqdm = _ProgressShim
+
+
+# -------------------------------------------------------------- fetching ---
+
+
+def fetch_youtube(job_id: str, url: str, job_dir: Path):
+    """Download best audio with yt-dlp and convert it to original.wav."""
+    update_job(job_id, status="downloading", progress=0.0)
+    cmd = [
+        sys.executable, "-m", "yt_dlp",
+        "--no-playlist",
+        "--newline",
+        "--no-simulate",
+        "--print", "before_dl:TITLE %(title)s",
+        "--progress-template", "download:PROGRESS %(progress._percent_str)s",
+        "-f", "bestaudio/best",
+        "-x", "--audio-format", "wav",
+        "--postprocessor-args", "ffmpeg:-ar 44100 -ac 2",
+        "-o", str(job_dir / "source.%(ext)s"),
+        url,
+    ]
+    node = shutil.which("node")
+    if node:
+        cmd[3:3] = ["--js-runtimes", f"node:{node}"]
+
+    proc = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
+    tail: list[str] = []
+    for line in proc.stdout:  # type: ignore[union-attr]
+        line = line.strip()
+        tail = (tail + [line])[-15:]
+        if line.startswith("TITLE "):
+            update_job(job_id, title=line[6:])
+        elif line.startswith("PROGRESS "):
+            try:
+                pct = float(line.split()[1].rstrip("%"))
+                update_job(job_id, progress=round(pct / 100, 3))
+            except (ValueError, IndexError):
+                pass
+    if proc.wait() != 0:
+        errors = [l for l in tail if "ERROR" in l] or tail[-3:]
+        raise RuntimeError("Download failed: " + " ".join(errors))
+
+    wav = job_dir / "source.wav"
+    if not wav.exists():
+        raise RuntimeError("Download finished but no audio file was produced")
+    wav.rename(job_dir / "original.wav")
+
+
+def trim(path: Path, start: float | None, end: float | None):
+    if not start and not end:
+        return
+    info = sf.info(path)
+    sr = info.samplerate
+    a = int(max(0.0, start or 0.0) * sr)
+    b = int(end * sr) if end else info.frames
+    b = min(b, info.frames)
+    if b - a < sr * 0.5:
+        raise RuntimeError("Selected section is shorter than half a second")
+    data, _ = sf.read(path, start=a, stop=b, dtype="float32", always_2d=True)
+    sf.write(path, data, sr, subtype="PCM_16")
+
+
+# ------------------------------------------------------------ separating ---
+
+
+def separate(job_id: str, model_name: str):
+    import julius
+    from demucs.apply import BagOfModels, apply_model
+
+    job_dir = JOBS_DIR / job_id
+    update_job(job_id, status="loading_model", progress=0.0)
+    model = load_model(model_name)
+
+    update_job(job_id, status="separating", progress=0.0, started=time.time())
+    data, sr = sf.read(job_dir / "original.wav", dtype="float32", always_2d=True)
+    update_job(job_id, duration=round(len(data) / sr, 2))
+    wav = torch.from_numpy(data.T.copy())  # (channels, samples)
+    if wav.shape[0] == 1:
+        wav = wav.repeat(2, 1)
+    elif wav.shape[0] > 2:
+        wav = wav[:2]
+    if sr != model.samplerate:
+        wav = julius.resample_frac(wav, sr, model.samplerate)
+
+    ref = wav.mean(0)
+    mean, std = ref.mean(), ref.std() + 1e-8
+    normed = (wav - mean) / std
+
+    install_progress_shim()
+    _ProgressShim.job_id = job_id
+    _ProgressShim.pass_index = 0
+    _ProgressShim.passes_total = len(model.models) if isinstance(model, BagOfModels) else 1
+    try:
+        with torch.no_grad():
+            sources = apply_model(
+                model,
+                normed[None],
+                device=DEVICE,
+                shifts=1,
+                split=True,
+                overlap=0.25,
+                progress=True,  # routed to _ProgressShim
+            )[0]
+    finally:
+        _ProgressShim.job_id = None
+    sources = sources * std + mean
+
+    stems = []
+    instrumental = torch.zeros_like(wav)
+    for name, src in zip(model.sources, sources):
+        write_wav(job_dir / f"{name}.wav", src, model.samplerate)
+        stems.append(name)
+        if name != "vocals":
+            instrumental += src
+    if "vocals" in model.sources:
+        write_wav(job_dir / "instrumental.wav", instrumental, model.samplerate)
+        stems.append("instrumental")
+
+    update_job(job_id, status="done", progress=1.0, stems=stems, finished=time.time())
+
+
+def run_job(job_id: str, model_name: str, url: str | None = None,
+            start: float | None = None, end: float | None = None):
+    job_dir = JOBS_DIR / job_id
+    try:
+        if url:
+            fetch_youtube(job_id, url, job_dir)
+        trim(job_dir / "original.wav", start, end)
+        separate(job_id, model_name)
+    except Exception as exc:  # noqa: BLE001
+        traceback.print_exc()
+        update_job(job_id, status="error", error=str(exc))
+
+
+def write_wav(path: Path, tensor: torch.Tensor, sr: int):
+    audio = tensor.detach().cpu().numpy().T
+    audio = np.clip(audio, -1.0, 1.0)
+    sf.write(path, audio, sr, subtype="PCM_24")
+
+
+def compute_peaks(path: Path, buckets: int) -> dict:
+    data, sr = sf.read(path, dtype="float32", always_2d=True)
+    mono = np.abs(data).max(axis=1)
+    n = len(mono)
+    buckets = max(1, min(buckets, n))
+    edges = np.linspace(0, n, buckets + 1).astype(int)
+    peaks = np.maximum.reduceat(mono, edges[:-1]) if n else np.zeros(buckets)
+    return {"duration": n / sr, "peaks": [round(float(p), 3) for p in peaks]}
+
+
+# ----------------------------------------------------------------- routes ---
+
+
+class UrlJob(BaseModel):
+    url: str
+    model: str = "htdemucs"
+    start: float | None = None  # seconds
+    end: float | None = None
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "device": DEVICE, "models": MODELS}
+
+
+@app.post("/separate")
+async def create_job(
+    file: UploadFile = File(...),
+    model: str = Form("htdemucs"),
+    title: str = Form(""),
+):
+    if model not in MODELS:
+        raise HTTPException(400, f"Unknown model '{model}'")
+    job_id, job_dir = new_job(model, title=title, source="recording")
+    with open(job_dir / "original.wav", "wb") as out:
+        shutil.copyfileobj(file.file, out)
+    executor.submit(run_job, job_id, model)
+    return jobs[job_id]
+
+
+@app.post("/separate_url")
+def create_url_job(req: UrlJob):
+    if req.model not in MODELS:
+        raise HTTPException(400, f"Unknown model '{req.model}'")
+    if not ALLOWED_HOSTS.match(req.url):
+        raise HTTPException(400, "Only YouTube URLs are supported")
+    if req.start is not None and req.end is not None and req.end <= req.start:
+        raise HTTPException(400, "End must be after start")
+    job_id, _ = new_job(req.model, source="youtube", url=req.url,
+                        start=req.start, end=req.end)
+    executor.submit(run_job, job_id, req.model, req.url, req.start, req.end)
+    return jobs[job_id]
+
+
+@app.get("/jobs/{job_id}")
+def job_status(job_id: str):
+    with jobs_lock:
+        job = jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "Job not found")
+        return dict(job)
+
+
+def stem_path(job_id: str, stem: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{12}", job_id) or not re.fullmatch(r"[a-z_]+", stem):
+        raise HTTPException(400, "Bad job or stem name")
+    path = JOBS_DIR / job_id / f"{stem}.wav"
+    if not path.is_file():
+        raise HTTPException(404, "Stem not found")
+    return path
+
+
+@app.get("/jobs/{job_id}/{stem}.wav")
+def get_stem(job_id: str, stem: str):
+    # FileResponse supports HTTP Range requests, so the player can seek.
+    return FileResponse(stem_path(job_id, stem), media_type="audio/wav",
+                        filename=f"{stem}.wav")
+
+
+@app.get("/jobs/{job_id}/{stem}/peaks")
+def get_peaks(job_id: str, stem: str, n: int = 400):
+    path = stem_path(job_id, stem)
+    n = max(50, min(n, 2000))
+    cache = path.with_name(f"{stem}.peaks{n}.json")
+    if cache.is_file():
+        return json.loads(cache.read_text())
+    result = compute_peaks(path, n)
+    cache.write_text(json.dumps(result))
+    return result
+
+
+@app.delete("/jobs/{job_id}")
+def delete_job(job_id: str):
+    if not re.fullmatch(r"[0-9a-f]{12}", job_id):
+        raise HTTPException(400, "Bad job id")
+    with jobs_lock:
+        jobs.pop(job_id, None)
+    shutil.rmtree(JOBS_DIR / job_id, ignore_errors=True)
+    return {"ok": True}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    print(f"Chrome Sampler server on http://{HOST}:{PORT} (device: {DEVICE})")
+    uvicorn.run(app, host=HOST, port=PORT)

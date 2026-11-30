@@ -1,0 +1,9 @@
+demucs==4.0.1
+yt-dlp
+torch
+torchaudio
+fastapi
+uvicorn
+python-multipart
+soundfile
+numpy

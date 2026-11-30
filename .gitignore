@@ -1,0 +1,13 @@
+# Python
+server/.venv/
+__pycache__/
+*.pyc
+
+# Runtime data
+server/jobs/
+server/*.log
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
