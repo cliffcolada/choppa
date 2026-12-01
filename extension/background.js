@@ -148,6 +148,7 @@ async function cancelRecording() {
 // Poll the server until the job finishes. Runs in the worker so it keeps going
 // after the popup closes (the popup also refreshes state when reopened).
 async function pollJob(jobId) {
+  let failures = 0;
   for (;;) {
     await new Promise((r) => setTimeout(r, 1000));
     const state = await getState();
@@ -167,8 +168,16 @@ async function pollJob(jobId) {
         await setState({ status: 'error', error: job.error });
         return;
       }
-      await setState({ jobStatus: job.status, progress: job.progress || 0, duration: job.duration || state.duration });
+      await setState({
+        jobStatus: job.status,
+        jobAhead: job.ahead || 0,
+        progress: job.progress || 0,
+        duration: job.duration || state.duration,
+      });
+      failures = 0;
     } catch (e) {
+      // Ride out short outages (e.g. a server restart – unfinished jobs resume).
+      if (++failures < 30) continue;
       await setState({ status: 'error', error: `Lost contact with server: ${e.message}` });
       return;
     }
@@ -213,8 +222,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     cancel: () => cancelRecording(),
     download: () => downloadStem(msg.stem, msg.loop),
     setBpmMul: () => setState({ bpmMul: msg.mul }),
-    reset: () => {
+    recheck: async () => {
+      const s = await getState();
+      if (!s.jobId) return s;
+      const next = await setState({ status: 'processing', error: null });
+      pollJob(s.jobId);
+      return next;
+    },
+    reset: async () => {
       chrome.action.setBadgeText({ text: '' });
+      // Don't leave an unfinished split running on the server.
+      const s = await getState();
+      if (s.jobId && ['uploading', 'processing'].includes(s.status)) {
+        fetch(`${SERVER}/jobs/${s.jobId}`, { method: 'DELETE' }).catch(() => {});
+      }
       return setState({ ...DEFAULT_STATE });
     },
   };

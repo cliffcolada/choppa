@@ -111,6 +111,7 @@ function render() {
     case 'error':
       show('error');
       $('error').textContent = s.error;
+      $('btn-recheck').hidden = !s.jobId;
       break;
     default:
       show('idle');
@@ -134,7 +135,9 @@ function renderProgress() {
     const len = s.duration ? ` ${fmt(s.duration)} of audio` : '';
     text = `Splitting${len} into stems… ${pct}%`;
     determinate = true;
-  } else text = 'Queued…';
+  } else if (s.jobAhead > 0) {
+    text = `Waiting for ${s.jobAhead} other split${s.jobAhead > 1 ? 's' : ''} to finish…`;
+  } else text = 'Starting…';
   $('processing-text').textContent = text;
   fill.classList.toggle('indeterminate', !determinate);
   fill.style.width = determinate ? `${pct}%` : '';
@@ -685,6 +688,10 @@ async function init() {
     }
   };
 
+  $('btn-recheck').onclick = async () => {
+    state = await send('recheck');
+    render();
+  };
   $('btn-disarm').onclick = async () => {
     state = await send('cancel');
     render();

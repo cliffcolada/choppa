@@ -88,6 +88,21 @@ def load_model(name: str):
     return _models[name]
 
 
+class Cancelled(Exception):
+    """Raised inside a running job once the user has cancelled it."""
+
+
+ACTIVE = ("downloading", "loading_model", "separating", "analysing")
+
+
+def check_cancel(job_id: str | None):
+    if not job_id:
+        return
+    with jobs_lock:
+        if jobs.get(job_id, {}).get("cancelled"):
+            raise Cancelled()
+
+
 def update_job(job_id: str, **fields):
     with jobs_lock:
         if job_id in jobs:  # may have been cancelled/deleted
@@ -108,6 +123,9 @@ def new_job(model: str, **extra) -> tuple[str, Path]:
             "created": time.time(),
             **extra,
         }
+        meta = {k: jobs[job_id][k] for k in ("model", "created", *extra)}
+    # Saved so an unfinished job can resume if the server restarts.
+    (job_dir / "job.json").write_text(json.dumps(meta))
     return job_id, job_dir
 
 
@@ -128,6 +146,7 @@ class _ProgressShim:
         total = max(1, len(items))
         job_id, p = cls.job_id, cls.pass_index
         for i, item in enumerate(items):
+            check_cancel(job_id)
             yield item
             if job_id:
                 frac = (p + (i + 1) / total) / cls.passes_total
@@ -169,6 +188,11 @@ def fetch_youtube(job_id: str, url: str, job_dir: Path):
     )
     tail: list[str] = []
     for line in proc.stdout:  # type: ignore[union-attr]
+        try:
+            check_cancel(job_id)
+        except Cancelled:
+            proc.kill()
+            raise
         line = line.strip()
         tail = (tail + [line])[-15:]
         if line.startswith("TITLE "):
@@ -259,6 +283,7 @@ def separate(job_id: str, model_name: str):
         write_wav(job_dir / "instrumental.wav", instrumental, model.samplerate)
         stems.append("instrumental")
 
+    check_cancel(job_id)
     update_job(job_id, status="analysing", progress=1.0)
     info = None
     try:
@@ -280,10 +305,17 @@ def run_job(job_id: str, model_name: str, url: str | None = None,
             start: float | None = None, end: float | None = None):
     job_dir = JOBS_DIR / job_id
     try:
+        check_cancel(job_id)  # cancelled while it waited in the queue
         if url:
             fetch_youtube(job_id, url, job_dir)
+        check_cancel(job_id)
         trim(job_dir / "original.wav", start, end)
         separate(job_id, model_name)
+    except Cancelled:
+        print(f"Job {job_id} cancelled")
+        with jobs_lock:
+            jobs.pop(job_id, None)
+        shutil.rmtree(job_dir, ignore_errors=True)
     except Exception as exc:  # noqa: BLE001
         traceback.print_exc()
         update_job(job_id, status="error", error=str(exc))
@@ -354,7 +386,15 @@ def job_status(job_id: str):
     with jobs_lock:
         job = jobs.get(job_id)
         if job:
-            return dict(job)
+            out = dict(job)
+            if job["status"] == "queued":
+                out["ahead"] = sum(
+                    1 for j in jobs.values()
+                    if not j.get("cancelled") and j is not job
+                    and (j["status"] in ACTIVE
+                         or (j["status"] == "queued" and j["created"] < job["created"]))
+                )
+            return out
     job = job_from_disk(job_id)
     if not job:
         raise HTTPException(404, "Job not found")
@@ -383,7 +423,13 @@ def job_from_disk(job_id: str) -> dict | None:
         except ValueError:
             pass
     info = sf.info(job_dir / "original.wav")
-    return {"id": job_id, "status": "done", "progress": 1.0, "stems": stems,
+    meta = {}
+    if (job_dir / "job.json").is_file():
+        try:
+            meta = json.loads((job_dir / "job.json").read_text())
+        except ValueError:
+            pass
+    return {**meta, "id": job_id, "status": "done", "progress": 1.0, "stems": stems,
             "analysis": analysis, "duration": round(info.duration, 2)}
 
 
@@ -444,13 +490,48 @@ def delete_job(job_id: str):
     if not re.fullmatch(r"[0-9a-f]{12}", job_id):
         raise HTTPException(400, "Bad job id")
     with jobs_lock:
+        job = jobs.get(job_id)
+        if job and job["status"] in ("queued", *ACTIVE):
+            # The worker stops at its next checkpoint and cleans up.
+            job["cancelled"] = True
+            job["status"] = "cancelled"
+            return {"ok": True, "cancelling": True}
         jobs.pop(job_id, None)
     shutil.rmtree(JOBS_DIR / job_id, ignore_errors=True)
     return {"ok": True}
 
 
+def resume_unfinished():
+    """Re-queue jobs that were waiting or running when the server stopped."""
+    pending = []
+    for job_dir in JOBS_DIR.iterdir():
+        meta_file = job_dir / "job.json"
+        if not meta_file.is_file() or (job_dir / "analysis.json").is_file():
+            continue
+        if any((job_dir / f"{s}.wav").is_file() for s in ("drums", "vocals")):
+            continue  # finished (older job without analysis)
+        try:
+            meta = json.loads(meta_file.read_text())
+        except ValueError:
+            continue
+        if meta.get("model") not in MODELS:
+            continue
+        if not meta.get("url") and not (job_dir / "original.wav").is_file():
+            continue
+        pending.append((meta.get("created", 0), job_dir.name, meta))
+    for _, job_id, meta in sorted(pending):
+        with jobs_lock:
+            jobs[job_id] = {"id": job_id, "status": "queued", "progress": 0.0, "stems": [], **meta}
+        if meta.get("url") and not (JOBS_DIR / job_id / "original.wav").is_file():
+            executor.submit(run_job, job_id, meta["model"], meta["url"], meta.get("start"), meta.get("end"))
+        else:
+            executor.submit(run_job, job_id, meta["model"])
+        print(f"Resumed unfinished job {job_id}")
+
+
 if __name__ == "__main__":
     import uvicorn
 
+    resume_unfinished()
     print(f"Chrome Sampler server on http://{HOST}:{PORT} (device: {DEVICE})")
     uvicorn.run(app, host=HOST, port=PORT)
