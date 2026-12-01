@@ -30,9 +30,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 import torch
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 HOST = os.environ.get("SAMPLER_HOST", "127.0.0.1")
@@ -65,9 +65,25 @@ def pick_device() -> str:
 DEVICE = pick_device()
 
 app = FastAPI(title="Choppa")
+# Only the Choppa extension may use the server. Browsers attach an Origin
+# header to cross-site requests, so a web page open in another tab can't
+# start downloads, read jobs or delete them. Requests with no Origin (curl,
+# <audio> tags in the extension) are let through: they can't come from a page
+# that wants to read the answer.
+EXTENSION_ORIGIN = re.compile(r"^chrome-extension://[a-p]{32}$")
+
+
+@app.middleware("http")
+async def only_extension(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if origin and not EXTENSION_ORIGIN.match(origin):
+        return JSONResponse({"detail": "Only the Choppa extension can use this server."}, status_code=403)
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=EXTENSION_ORIGIN.pattern,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -297,6 +313,23 @@ def separate(job_id: str, model_name: str):
     except Exception:  # noqa: BLE001 – analysis is a bonus, never fail the job
         traceback.print_exc()
 
+    if info is not None:
+        check_cancel(job_id)
+        try:
+            from chords import detect_chords
+
+            ch = detect_chords(
+                {name: src.detach().cpu().numpy() for name, src in zip(model.sources, sources)},
+                model.samplerate, info.get("beats"), info.get("downbeat") or 0, info.get("key"),
+            )
+            (job_dir / "chords.json").write_text(json.dumps(ch))
+            from chords import merge_key
+
+            if merge_key(info, ch):
+                (job_dir / "analysis.json").write_text(json.dumps(info))
+        except Exception:  # noqa: BLE001 – same: a bonus
+            traceback.print_exc()
+
     update_job(job_id, status="done", progress=1.0, stems=stems, analysis=info,
                finished=time.time())
 
@@ -471,6 +504,53 @@ def slice_wav(path: Path, start: float, end: float | None) -> bytes:
     buf = io.BytesIO()
     sf.write(buf, data, sr, format="WAV", subtype="PCM_24")
     return buf.getvalue()
+
+
+_chord_locks: dict[str, threading.Lock] = {}
+
+
+@app.get("/jobs/{job_id}/chords")
+def get_chords(job_id: str, bpb: int = 4):
+    """Chord chart for a finished job. Worked out after the split; older jobs
+    get it here on first request (a few seconds). bpb = detected beats per
+    bar: 8 when the user marked the tempo as double time (½×), 2 for 2×."""
+    from chords import VERSION, detect_chords, merge_key
+
+    if not re.fullmatch(r"[0-9a-f]{12}", job_id):
+        raise HTTPException(400, "Bad job id")
+    if bpb not in (2, 4, 8):
+        raise HTTPException(400, "bpb must be 2, 4 or 8")
+    job_dir = JOBS_DIR / job_id
+    cache = job_dir / ("chords.json" if bpb == 4 else f"chords-bpb{bpb}.json")
+    with jobs_lock:
+        lock = _chord_locks.setdefault(job_id, threading.Lock())
+    with lock:
+        if cache.is_file():
+            try:
+                data = json.loads(cache.read_text())
+                if data.get("version") == VERSION:
+                    return data
+            except ValueError:
+                pass
+        names = [s for s in ("other", "guitar", "piano", "bass") if (job_dir / f"{s}.wav").is_file()]
+        if not any(n != "bass" for n in names):
+            raise HTTPException(404, "No stems to read chords from")
+        info = {}
+        if (job_dir / "analysis.json").is_file():
+            try:
+                info = json.loads((job_dir / "analysis.json").read_text())
+            except ValueError:
+                pass
+        stems, sr = {}, 44100
+        for n in names:
+            data, sr = sf.read(job_dir / f"{n}.wav", dtype="float32", always_2d=True)
+            stems[n] = data.T
+        result = detect_chords(stems, sr, info.get("beats"), info.get("downbeat") or 0,
+                               info.get("key_audio") or info.get("key"), beats_per_bar=bpb)
+        cache.write_text(json.dumps(result))
+        if bpb == 4 and info and merge_key(info, result):
+            (job_dir / "analysis.json").write_text(json.dumps(info))
+        return result
 
 
 @app.get("/jobs/{job_id}/{stem}/peaks")

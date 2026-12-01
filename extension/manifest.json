@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Choppa – YouTube Stem Splitter & Sampler",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Split any YouTube track into stems (vocals, drums, bass, guitar, piano) with a local Demucs server, scrub them on a waveform and download WAVs.",
   "permissions": [
     "tabCapture",

@@ -209,3 +209,71 @@ button.small { padding: 5px 10px; font: 400 10px var(--font); }
 .armed b { color: var(--accent); font-weight: 700; }
 .armed-arrow { font: 700 22px/1 var(--font); color: var(--accent); animation: nudge 1.2s ease-in-out infinite; }
 @keyframes nudge { 50% { transform: translate(3px, -3px); } }
+
+/* stems / chords tabs */
+.tabs { margin-top: 2px; }
+.tab { display: flex; flex-direction: column; gap: 10px; }
+
+/* chords */
+#ch-body { display: flex; flex-direction: column; gap: 10px; }
+.ch-now {
+  display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 10px;
+  background: var(--screen); border: 1px solid var(--line);
+}
+.ch-cur {
+  all: unset; cursor: pointer; flex: 1; min-width: 0;
+  font: 700 40px/1.05 var(--font); letter-spacing: -1.5px; color: var(--accent);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ch-cur:hover { filter: brightness(1.1); }
+.ch-cur.dim { color: var(--muted); font-size: 28px; letter-spacing: -0.5px; }
+.ch-side { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right; }
+.ch-roman { font: 500 15px var(--font); color: var(--ink); min-height: 20px; }
+.ch-side b { font: 500 13px var(--font); color: var(--wave-played); }
+.k { font: 400 8.5px var(--font); text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); }
+.ch-notes-row { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px; }
+#ch-notes { font: 500 11px var(--digits); color: var(--wave-played); }
+.ch-notes-row b { color: var(--ink); font-weight: 500; text-transform: none; letter-spacing: 0; font-size: 10px; }
+.ch-piano { width: 100%; height: 58px; display: block; border-radius: 6px; background: var(--bg); }
+
+.ch-prog { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 8px; background: var(--panel); }
+.ch-prog-h { display: flex; justify-content: space-between; }
+.ch-chips { display: flex; gap: 4px; }
+.ch-chip {
+  flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 8px 4px; border-radius: 6px; background: var(--raised); border-color: var(--line);
+}
+.ch-chip b { font: 700 13px var(--font); letter-spacing: -0.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ch-chip i { font: 400 9px var(--font); font-style: normal; color: var(--muted); }
+.ch-chip:hover:not(:disabled) { border-color: var(--accent); }
+.ch-prog .row button { font: 500 10px var(--font); text-transform: uppercase; letter-spacing: 0.8px; padding: 8px; }
+
+.ch-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ch-tools .seg-sm { flex: 0 0 150px; }
+.stepper { display: flex; align-items: center; gap: 6px; }
+.stepper .ghost { padding: 4px 10px; font: 500 12px var(--digits); }
+.ch-tr { all: unset; cursor: pointer; min-width: 26px; text-align: center; font: 500 13px var(--digits); color: var(--accent); }
+
+.ch-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px;
+  max-height: 248px; overflow-y: auto; padding-right: 2px; scrollbar-width: thin;
+}
+.ch-bar {
+  position: relative; display: flex; flex-wrap: wrap; align-content: center; gap: 0 6px;
+  min-height: 44px; padding: 14px 6px 6px; border-radius: 5px; text-align: left;
+  background: var(--panel); border-color: transparent;
+}
+.ch-bar .n { position: absolute; top: 3px; left: 6px; font: 500 8px var(--digits); color: var(--muted); }
+.ch-bar .c { font: 500 11px var(--font); letter-spacing: -0.2px; white-space: nowrap; }
+.ch-bar .c.held { color: var(--muted); font-weight: 300; }
+.ch-bar.on { background: var(--raised); border-color: var(--line); }
+.ch-bar .c.on { color: var(--accent); font-weight: 700; }
+.ch-bar:active:not(:disabled) { transform: none; }
+
+@media (max-width: 420px) {
+  .ch-cur { font-size: 32px; }
+  .ch-tools .seg-sm { flex-basis: 120px; }
+  .ch-grid { grid-template-columns: repeat(2, 1fr); max-height: 220px; }
+}
+
+@media (max-width: 420px) { #ch-midi span { display: none; } }

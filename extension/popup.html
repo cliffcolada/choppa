@@ -7,7 +7,7 @@
   </head>
   <body>
     <header>
-      <h1>Choppa<span class="ver">v0.7</span></h1>
+      <h1>Choppa<span class="ver">v0.8</span></h1>
       <span id="server" class="status"><i class="led"></i><span id="server-text">server…</span></span>
     </header>
 
@@ -104,9 +104,60 @@
           <button id="nudge-r" class="ghost small" title="Shift the loop 1 beat later">+1 beat</button>
         </div>
       </div>
-      <ul id="stems"></ul>
-      <p class="hint">Click or drag a waveform to jump. Switching stems keeps your place. <span class="keys">space · ← → · 1–8 · [ ] move loop</span></p>
-      <button id="btn-studio" class="studio-btn">Open in Studio <span>chop · sequence · FX</span></button>
+      <div class="seg tabs" id="done-tabs" role="tablist">
+        <button class="seg-btn on" data-tab="stems">Stems</button>
+        <button class="seg-btn" data-tab="chords">Chords</button>
+      </div>
+
+      <div id="tab-stems" class="tab">
+        <ul id="stems"></ul>
+        <p class="hint">Click or drag a waveform to jump. Switching stems keeps your place. <span class="keys">space · ← → · 1–8 · [ ] move loop</span></p>
+        <button id="btn-studio" class="studio-btn">Open in Studio <span>chop · sequence · FX</span></button>
+      </div>
+
+      <div id="tab-chords" class="tab" hidden>
+        <p id="ch-status" class="hint">Reading the chords…</p>
+        <div id="ch-body" hidden>
+          <div class="ch-now">
+            <button id="ch-cur" class="ch-cur" title="Click to hear it">—</button>
+            <div class="ch-side">
+              <span id="ch-roman" class="ch-roman"></span>
+              <span class="k">Next</span>
+              <b id="ch-next">—</b>
+            </div>
+          </div>
+          <div class="ch-notes-row"><span id="ch-notes"></span><span class="k">Key <b id="ch-key">—</b></span></div>
+          <canvas id="ch-piano" class="ch-piano"></canvas>
+
+          <div id="ch-prog" class="ch-prog" hidden>
+            <div class="ch-prog-h"><span class="k">Main progression</span><span id="ch-prog-meta" class="k"></span></div>
+            <div id="ch-prog-chips" class="ch-chips"></div>
+            <div class="row">
+              <button id="ch-loop" class="ghost small">Loop it</button>
+              <button id="ch-copy" class="ghost small">Copy</button>
+              <button id="ch-midi-loop" class="ghost small">MIDI</button>
+            </div>
+          </div>
+
+          <div class="ch-tools">
+            <div class="stepper">
+              <span class="k">Transpose</span>
+              <button id="ch-down" class="ghost small" title="Down a semitone">−</button>
+              <button id="ch-tr" class="ch-tr" title="Reset">0</button>
+              <button id="ch-up" class="ghost small" title="Up a semitone">+</button>
+            </div>
+            <div class="seg seg-sm" id="ch-mode">
+              <button class="seg-btn" data-v="simple">Simple</button>
+              <button class="seg-btn on" data-v="full">Full</button>
+            </div>
+          </div>
+
+          <div id="ch-grid" class="ch-grid"></div>
+          <p class="hint">Click a bar to jump there. Chords are read from the split stems, so treat them as a strong first draft. Simple hides 7ths and bass notes.</p>
+          <button id="ch-midi" class="studio-btn">Chords MIDI <span>whole song · chords + bass tracks</span></button>
+        </div>
+      </div>
+
       <div class="row">
         <button id="btn-all" class="primary">Download all</button>
         <button id="btn-new" class="ghost">New sample</button>
@@ -120,6 +171,6 @@
       <button id="btn-retry" class="ghost">Start over</button>
     </section>
 
-    <script src="popup.js"></script>
+    <script type="module" src="popup.js"></script>
   </body>
 </html>

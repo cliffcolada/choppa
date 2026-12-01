@@ -222,6 +222,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     cancel: () => cancelRecording(),
     download: () => downloadStem(msg.stem, msg.loop),
     setBpmMul: () => setState({ bpmMul: msg.mul }),
+    patchAnalysis: async () => {
+      const s = await getState();
+      return s.analysis ? setState({ analysis: { ...s.analysis, ...msg.patch } }) : s;
+    },
     recheck: async () => {
       const s = await getState();
       if (!s.jobId) return s;

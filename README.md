@@ -1,6 +1,6 @@
 # Choppa
 
-A Chrome extension for sampling music from YouTube. You can split a whole track, or a section you record, into stems (vocals, drums, bass, guitar, piano and other). It also detects the BPM and key, gives each stem a waveform you can scrub through, cuts bar-length loops on the beat, and lets you download the ones you want as WAV files. A built-in **Studio** lets you chop one-shots, sequence them into new patterns and add FX.
+A Chrome extension for sampling music from YouTube. You can split a whole track, or a section you record, into stems (vocals, drums, bass, guitar, piano and other). It also detects the BPM, key and **chords**, gives each stem a waveform you can scrub through, cuts bar-length loops on the beat, and lets you download the ones you want as WAV files. A built-in **Studio** lets you chop one-shots, sequence them into new patterns and add FX.
 
 <p align="center"><img src="docs/screenshot.png" width="360" alt="Choppa side panel showing six stems with waveforms"></p>
 
@@ -11,7 +11,7 @@ YouTube tab ──video URL──▶ local server ──yt-dlp──▶ audio (w
      │                          │
      └─ record a section ──────▶│  Demucs ──▶ vocals · drums · bass · guitar · piano · other
                                 ▼
-     side panel: waveform player · loops · Studio · download each stem as WAV
+     side panel: waveform player · loops · chord chart · Studio · WAV + MIDI downloads
 ```
 
 ## Requirements
@@ -109,6 +109,24 @@ Click **Open in Studio** in the player to switch the panel to the Studio for the
   - **MIDI** gives you the notes to use with your own instruments.
   - **One-shot WAV** gives you the processed hit.
 
+### Chords
+
+Switch the player to the **Chords** tab to see the track's chords while it plays.
+
+<p align="center"><img src="docs/chords.png" width="360" alt="Choppa Chords tab: current chord, piano, main progression and bar chart"></p>
+
+- The current chord appears in large type with its Roman numeral (e.g. `vi`) and the next chord. A piano shows its notes, with the bass note in a darker shade. Click the chord to hear it.
+- **Main progression** is the chord loop that repeats most through the track, e.g. `Am – F – C – G (vi – IV – I – V)`. You can:
+  - click a chord to hear it,
+  - **Loop it** to play that section round and round,
+  - **Copy** it as text,
+  - download it as **MIDI**.
+- The **bar chart** lists every bar with its chords. Click a bar to jump there. With a loop on, clicking a bar moves the loop there.
+- **Transpose** moves everything up or down by semitones, including the piano, the chart and the MIDI. Click the number to reset it.
+- **Simple** shows plain major and minor chords. **Full** adds 7ths, sus chords and slash chords (e.g. `C/E`).
+- If you fixed the tempo with **½** or **2×**, the chart re-reads the bars at the corrected length, so a double-time track shows two chords per bar the way you'd write it.
+- **Chords MIDI** exports the whole song on the track's tempo grid, with chords and bass on separate tracks, so you can drop it into your DAW and play it with your own sounds. The chords are voiced to move smoothly from one to the next.
+
 Studio settings are saved per track, so you can close the tab and come back to it.
 
 Besides the model's stems, you also get **Instrumental** (everything except vocals) and the **Full mix**.
@@ -121,6 +139,17 @@ Detection runs on the separated stems, which makes it more reliable than working
 - **Key** comes from everything except the drums. Their combined notes are compared against major and minor key profiles (Krumhansl–Kessler).
 
 It's an estimate. Tracks without drums, with tempo changes or with ambiguous harmony can come out wrong. Relative keys are the most common mix-up (A minor vs C major); they share the same Camelot number.
+
+### Chords
+
+Chords are read from the stems as well: the harmony comes from the **other** stem (plus **guitar** and **piano** with the 6-stem model), and the root from the **bass** stem. Vocals and drums are left out, because melody notes and drum noise are the main things that confuse chord detection on a full mix.
+
+1. The notes playing in each beat are measured, after correcting for tracks that are slightly sharp or flat (common on old records). Part of each note's overtones is removed, so a C note doesn't look like it also contains an E and a B♭.
+2. Each beat is compared against major, minor, 7th, maj7, m7, dim, sus2 and sus4 chords on all 12 roots, using the bass note as an extra clue.
+3. The most likely sequence is chosen across the whole track. Changing chord on beat 1 is cheap, mid-bar is less likely, and beats 2 and 4 are rare. The bar line is worked out at the same time, so it can correct itself if the beat tracker slips.
+4. The key is re-checked from the chords, which tells A minor and C major apart better than a plain note profile, and also covers dorian tracks (e.g. `Fm – B♭` is F minor). The key shown above the stems uses this result.
+
+Treat the output as a strong first draft. Dense jazz voicings, heavy distortion and long passages with no chords are the hardest cases.
 
 ### Loops
 
@@ -149,6 +178,7 @@ Environment variables for `server/server.py`:
 
 ## Troubleshooting
 
+- **"Am I running a server?"** Yes, but only on your own computer. `run.sh` starts a small server that listens on `127.0.0.1` (localhost), so only your own machine can reach it. The extension sends it the video link, it does the download and stem splitting, and the results stay in `server/jobs`. Nothing is uploaded, and there's no account or remote service involved. Close the terminal (or press Ctrl+C) to stop it.
 - **"server offline"**: start the server with `server/run.sh` and leave that terminal open.
 - **Fetching from YouTube fails**: YouTube changes often, so update yt-dlp first:
   ```bash
@@ -160,7 +190,7 @@ Environment variables for `server/server.py`:
 
 ## Legal
 
-This is a tool for personal sampling and practice. Downloading from YouTube with yt-dlp goes against YouTube's Terms of Service. Only sample material you have the rights to use, and clear samples before releasing anything.
+This is a tool for personal sampling and practice. Downloading from YouTube with yt-dlp goes against YouTube's Terms of Service. Only sample material you have the rights to use, and clear samples before releasing anything. You are responsible for how you use it: the software is provided as is, without warranty (see [LICENSE](LICENSE)).
 
 ## Credits and licence
 

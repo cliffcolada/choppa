@@ -1,3 +1,5 @@
+import { createChordView } from './chords-view.js';
+
 const SERVER = 'http://127.0.0.1:8765';
 const $ = (id) => document.getElementById(id);
 
@@ -102,7 +104,11 @@ function render() {
       break;
     case 'done':
       show('done');
-      if (renderedStatus !== 'done') player.load(s);
+      if (renderedStatus !== 'done') {
+        player.load(s);
+        chordView.load(s.jobId);
+        setTab(localStorage.getItem('doneTab') || 'stems');
+      }
       renderMeta();
       break;
     case 'armed':
@@ -130,7 +136,7 @@ function renderProgress() {
     text = `Fetching audio from YouTube… ${pct}%`;
     determinate = true;
   } else if (s.jobStatus === 'loading_model') text = 'Loading model (first run downloads ~80 MB)…';
-  else if (s.jobStatus === 'analysing') text = 'Detecting BPM and key…';
+  else if (s.jobStatus === 'analysing') text = 'Detecting BPM, key and chords…';
   else if (s.jobStatus === 'separating') {
     const len = s.duration ? ` ${fmt(s.duration)} of audio` : '';
     text = `Splitting${len} into stems… ${pct}%`;
@@ -400,6 +406,7 @@ const player = {
 
   updateTime() {
     $('tp-time').textContent = `${fmt(this.pos, true)} / ${fmt(this.duration)}`;
+    chordView.update(this.pos);
   },
 
   drawAll() {
@@ -614,6 +621,83 @@ const looper = {
   },
 };
 
+// Loop an exact range of bars that starts at `t` (from the Chords tab).
+// `bars` is in the player's grid, which already follows the ½× / 2× fix.
+function loopFrom(t, bars, play = true) {
+  const mul = state.bpmMul || 1;
+  if (!looper.grid) looper.grid = buildGrid(state.analysis, player.duration, mul);
+  if (!looper.grid) return;
+  const b = looper.grid.beats;
+  let idx = 0;
+  for (let i = 0; i < b.length; i++) if (Math.abs(b[i] - t) < Math.abs(b[idx] - t)) idx = i;
+  looper.bars = Math.max(1, Math.round(bars));
+  localStorage.setItem('loopBars', String(looper.bars));
+  // Make that beat a bar line, so the loop starts where the progression does.
+  looper.shift = (((idx - looper.grid.downbeat) % 4) + 4) % 4;
+  looper.startIdx = idx;
+  looper.render();
+  player.seek(looper.start);
+  if (play && !player.playing) player.play();
+}
+
+function sanitize(name) {
+  return (
+    cleanTitle(name)
+      .replace(/[\\/:*?"<>|]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80) || 'sample'
+  );
+}
+
+async function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const folder = sanitize(state.title);
+  try {
+    await chrome.downloads.download({ url, filename: `Choppa/${folder}/${folder} - ${name}`, saveAs: false });
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+}
+
+const chordView = createChordView({
+  server: SERVER,
+  el: $('tab-chords'),
+  // With a loop on, jumping to a bar moves the loop there (like the waveforms).
+  seek: (t) => {
+    if (looper.active && !looper.contains(t)) loopFrom(t, looper.bars, false);
+    else player.seek(t);
+  },
+  isPlaying: () => player.playing,
+  onLoop: (loop) => loopFrom(loop.start, loop.bars),
+  // The chord-based key is the better guess: show it up top and use it in file names.
+  onLoaded: (d) => {
+    const k = d.key;
+    const a = state.analysis;
+    if (!k || !a || a.key === k.name) return;
+    const patch = { key: k.name, key_short: k.short, camelot: k.camelot };
+    state = { ...state, analysis: { ...a, ...patch } };
+    renderMeta();
+    send('patchAnalysis', { patch }).catch(() => {});
+  },
+  download: (blob, name) => saveBlob(blob, name).catch(showError),
+  context: {
+    pos: () => player.pos,
+    bpmMul: () => state.bpmMul || 1,
+    bpm: () => (state.analysis?.bpm ? state.analysis.bpm * (state.bpmMul || 1) : null),
+  },
+});
+
+function setTab(name) {
+  if (!['stems', 'chords'].includes(name)) name = 'stems';
+  localStorage.setItem('doneTab', name);
+  document.querySelectorAll('#done-tabs .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+  $('tab-stems').hidden = name !== 'stems';
+  $('tab-chords').hidden = name !== 'chords';
+  if (name === 'chords') chordView.refresh();
+  else player.drawAll();
+}
+
 // ------------------------------------------------------------------- init ---
 
 const MODE_HINTS = {
@@ -661,7 +745,10 @@ async function init() {
   chrome.tabs.onUpdated.addListener((_id, info, t) => {
     if (t.active && t.windowId === windowId && (info.url || info.title || info.status === 'complete')) refreshTab();
   });
-  new ResizeObserver(() => player.drawAll()).observe(document.body);
+  new ResizeObserver(() => {
+    player.drawAll();
+    chordView.redraw();
+  }).observe(document.body);
 
   // --- idle ---
   document.querySelectorAll('#view-idle .seg-btn').forEach((b) => (b.onclick = () => setMode(b.dataset.mode, videoUrl)));
@@ -719,6 +806,7 @@ async function init() {
     state = await send('setBpmMul', { mul: (state.bpmMul || 1) * f });
     renderMeta();
     looper.rebuild();
+    chordView.load(state.jobId); // re-read bars at the corrected bar length
   };
   document.querySelectorAll('#loop-seg .seg-btn').forEach((b) => (b.onclick = () => looper.setBars(Number(b.dataset.bars))));
   $('nudge-l').onclick = () => looper.shiftBeats(-1);
@@ -732,8 +820,10 @@ async function init() {
     const loop = looper.payload();
     for (const stem of state.stems) await send('download', { stem, loop }).catch(showError);
   };
+  document.querySelectorAll('#done-tabs .seg-btn').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
   const reset = async () => {
     player.stop();
+    chordView.reset();
     state = await send('reset');
     $('track').textContent = cleanTitle(tab?.title);
     render();
