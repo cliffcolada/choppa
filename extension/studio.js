@@ -758,6 +758,10 @@ function bindControls() {
     } else $('bpm').value = S.bpm;
   };
   $('play').onclick = () => (R.playing ? stop() : start());
+  $('back').onclick = () => {
+    stop();
+    location.href = 'popup.html';
+  };
 
   document.querySelectorAll('.fx').forEach((box) => {
     const fx = S.fx[box.dataset.fx];

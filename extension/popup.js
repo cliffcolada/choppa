@@ -8,6 +8,7 @@ const STEM_ORDER = ['vocals', 'drums', 'bass', 'guitar', 'piano', 'other', 'inst
 
 let state = null;
 let tab = null;
+let videoUrl = null;
 let timerHandle = null;
 let mode = 'full'; // 'full' = fetch whole track, 'record' = record a section
 
@@ -624,16 +625,42 @@ function setMode(next, videoUrl) {
     : `Not a YouTube video page, so only recording works here. ${MODE_HINTS.record}`;
 }
 
-async function init() {
+// The side panel stays open while you browse, so keep up with the active tab.
+async function refreshTab() {
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const videoUrl = youtubeVideoUrl(tab?.url || '');
-  state = await send('getState');
-
-  $('track').textContent = cleanTitle(state.status === 'idle' ? tab?.title : state.title) || 'No tab';
+  videoUrl = youtubeVideoUrl(tab?.url || '');
+  if (!state || state.status === 'idle') {
+    $('track').textContent = cleanTitle(tab?.title) || 'This tab';
+  }
   $('mode-full').disabled = !videoUrl;
   setMode(localStorage.getItem('mode') || 'full', videoUrl);
+}
+
+function friendlyStartError(e) {
+  if (/invoked|activeTab|permission|cannot be captured/i.test(e.message || '')) {
+    return new Error(
+      'Chrome only lets the extension record a tab after you click its toolbar icon on that tab. Click the Chrome Sampler icon, then hit Start recording again.'
+    );
+  }
+  return e;
+}
+
+async function init() {
+  state = await send('getState');
+  await refreshTab();
+  if (state.status !== 'idle') $('track').textContent = cleanTitle(state.title);
   render();
   checkServer();
+  setInterval(checkServer, 10000);
+
+  const { id: windowId } = await chrome.windows.getCurrent();
+  chrome.tabs.onActivated.addListener((info) => {
+    if (info.windowId === windowId) refreshTab();
+  });
+  chrome.tabs.onUpdated.addListener((_id, info, t) => {
+    if (t.active && t.windowId === windowId && (info.url || info.title || info.status === 'complete')) refreshTab();
+  });
+  new ResizeObserver(() => player.drawAll()).observe(document.body);
 
   // --- idle ---
   document.querySelectorAll('#view-idle .seg-btn').forEach((b) => (b.onclick = () => setMode(b.dataset.mode, videoUrl)));
@@ -650,7 +677,7 @@ async function init() {
           : await send('start', { tabId: tab.id, title: tab.title, model });
       render();
     } catch (e) {
-      showError(e);
+      showError(friendlyStartError(e));
     }
   };
 
@@ -704,7 +731,7 @@ async function init() {
       h.set('le', String(loop.end));
     }
     player.stop();
-    chrome.tabs.create({ url: chrome.runtime.getURL(`studio.html#${h}`) });
+    location.href = `studio.html#${h}`;
   };
   $('btn-retry').onclick = reset;
 

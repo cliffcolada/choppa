@@ -2,6 +2,10 @@
 
 const SERVER = 'http://127.0.0.1:8765';
 
+// Clicking the toolbar icon opens the side panel (and, as an extension
+// invocation, lets us capture that tab's audio).
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+
 const DEFAULT_STATE = {
   status: 'idle', // idle | recording | uploading | processing | done | error
   source: null, // 'youtube' | 'recording'

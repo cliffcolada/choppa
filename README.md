@@ -2,7 +2,7 @@
 
 A Chrome extension for sampling music from YouTube. You can split a whole track, or a section you record, into stems (vocals, drums, bass, guitar, piano and other). It also detects the BPM and key, gives each stem a waveform you can scrub through, cuts bar-length loops on the beat, and lets you download the ones you want as WAV files. A built-in **Studio** lets you chop one-shots, sequence them into new patterns and add FX.
 
-<p align="center"><img src="docs/screenshot.png" width="330" alt="Chrome Sampler popup showing six stems with waveforms"></p>
+<p align="center"><img src="docs/screenshot.png" width="330" alt="Chrome Sampler side panel showing six stems with waveforms"></p>
 
 Stem splitting uses [Demucs](https://github.com/facebookresearch/demucs), Meta's open-source source-separation model. It runs in a small server **on your own machine**, so nothing is uploaded to anyone.
 
@@ -11,7 +11,7 @@ YouTube tab ──video URL──▶ local server ──yt-dlp──▶ audio (w
      │                          │
      └─ record a section ──────▶│  Demucs ──▶ vocals · drums · bass · guitar · piano · other
                                 ▼
-          popup: waveform player (click/drag to seek) · download each stem as WAV
+     side panel: waveform player · loops · Studio · download each stem as WAV
 ```
 
 ## Requirements
@@ -63,7 +63,7 @@ The first split with each model downloads its weights (about 80 MB).
 3. Click **Load unpacked** and choose the `extension` folder
 4. Pin **Chrome Sampler** to your toolbar
 
-The popup header shows a green light when it can reach the server.
+Click the toolbar icon to open Chrome Sampler in the **side panel** next to the page. It stays open while you browse, and you can drag its left edge to make it wider. The header shows a green light when it can reach the server.
 
 ## Usage
 
@@ -74,8 +74,8 @@ The popup header shows a green light when it can reach the server.
    - **6 stems**: adds guitar and piano
 3. Under **Get the audio**, pick one:
    - **Whole track**: hit **Split stems**. The audio comes straight from YouTube, so you don't need to play it.
-   - **Record a section**: hit **Start recording**, play the part you want on the page, then open the extension again and hit **Stop & split**. The popup can close while it records. This also works on sites other than YouTube.
-4. Watch the progress, or close the popup; the icon shows a tick when it's done.
+   - **Record a section**: hit **Start recording**, play the part you want on the page, then hit **Stop & split**. The panel stays open while you play the page. This also works on sites other than YouTube. If Chrome refuses to record, click the toolbar icon on that tab first: Chrome only allows tab recording after you've clicked the extension on that tab.
+4. Watch the progress, or close the panel; the icon shows a tick when it's done.
 5. In the player:
    - Click or drag any waveform to jump to that point.
    - Switch stems without losing your place.
@@ -90,7 +90,7 @@ The popup header shows a green light when it can reach the server.
 
 ### Studio
 
-Click **Open in Studio** in the player to open a full-page workspace for the current track.
+Click **Open in Studio** in the player to switch the panel to the Studio for the current track. **← Back** returns to the player. Widen the panel for a roomier piano roll.
 
 - **One-shot:** pick a stem, then drag across the waveform to choose a hit. Detected hits are marked underneath, and selections snap to them (hold `Alt` to turn snapping off).
   - **◂ Hit / Hit ▸** jump between hits.
