@@ -1,6 +1,6 @@
 # Chrome Sampler
 
-A Chrome extension for sampling music from YouTube. You can split a whole track, or a section you record, into stems (vocals, drums, bass, guitar, piano and other). It also detects the BPM and key, gives each stem a waveform you can scrub through, cuts bar-length loops on the beat, and lets you download the ones you want as WAV files.
+A Chrome extension for sampling music from YouTube. You can split a whole track, or a section you record, into stems (vocals, drums, bass, guitar, piano and other). It also detects the BPM and key, gives each stem a waveform you can scrub through, cuts bar-length loops on the beat, and lets you download the ones you want as WAV files. A built-in **Studio** lets you chop one-shots, sequence them into new patterns and add FX.
 
 <p align="center"><img src="docs/screenshot.png" width="330" alt="Chrome Sampler popup showing six stems with waveforms"></p>
 
@@ -87,6 +87,29 @@ The popup header shows a green light when it can reach the server.
    - Click a waveform outside the loop to move it to that bar, or use `[` and `]` to step a bar at a time.
    - If the loop starts on the wrong beat (e.g. beat 3 instead of 1), use **−1 beat** / **+1 beat** to shift it.
 8. Download single stems with **WAV**, or use **Download all**. With a loop on, the buttons read **LOOP** and **Download loops**, and you get just the looped bars, cut exactly on the beat. Files go to `Downloads/Chrome Sampler/<track title>/`, named like `Track - drums - 124bpm Am - 4 bars.wav`.
+
+### Studio
+
+Click **Open in Studio** in the player to open a full-page workspace for the current track.
+
+- **One-shot:** pick a stem, then drag across the waveform to choose a hit. Detected hits are marked underneath, and selections snap to them (hold `Alt` to turn snapping off).
+  - **◂ Hit / Hit ▸** jump between hits.
+  - **From loop** zooms to the loop you set in the player.
+  - **Reverse** flips the sample.
+  - `P` previews it.
+- **Sequencer:** plays your one-shot on a piano roll in the track's key.
+  - **Rhythm** plays it at its own pitch. **Melody** and **Chords** repitch it to notes of the scale.
+  - **Patterns:** Basic, Offbeat, Chop, Gallop, 3-3-2 and Sparse. Choose 1, 2 or 4 bars and short, mixed or long notes.
+  - **Generate** rolls a new variation.
+  - Click to add notes, drag to lengthen them, and drag in the lower lane to set velocity.
+  - Sliders for **Swing**, **Humanize**, **Pitch** and **Level**. `Space` plays and stops.
+- **FX:** Filter, Drive, Bitcrush, tempo-synced Delay, and Reverb.
+- **Export:**
+  - **Loop WAV** renders the pattern with FX, so it loops seamlessly with its tails wrapped round to the start.
+  - **MIDI** gives you the notes to use with your own instruments.
+  - **One-shot WAV** gives you the processed hit.
+
+Studio settings are saved per track, so you can close the tab and come back to it.
 
 Besides the model's stems, you also get **Instrumental** (everything except vocals) and the **Full mix**.
 

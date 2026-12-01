@@ -179,3 +179,11 @@ button.small { padding: 5px 10px; font: 400 10px var(--font); }
 .seg-sm .seg-btn { padding: 6px 0; font: 500 10px var(--font); border-radius: 4px; }
 .seg-sm .seg-btn.on { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
 .loop-info { flex: 1; font: 500 11px var(--digits); color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.studio-btn {
+  display: flex; align-items: baseline; justify-content: space-between; padding: 12px 14px;
+  font: 700 11px var(--font); text-transform: uppercase; letter-spacing: 1px;
+  background: var(--raised); border-color: var(--line);
+}
+.studio-btn span { font: 400 9px var(--font); letter-spacing: 0.8px; color: var(--muted); text-transform: none; }
+.studio-btn:hover:not(:disabled) { border-color: var(--accent); }

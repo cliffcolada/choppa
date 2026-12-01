@@ -353,9 +353,38 @@ def create_url_job(req: UrlJob):
 def job_status(job_id: str):
     with jobs_lock:
         job = jobs.get(job_id)
-        if not job:
-            raise HTTPException(404, "Job not found")
-        return dict(job)
+        if job:
+            return dict(job)
+    job = job_from_disk(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    with jobs_lock:
+        jobs[job_id] = job
+    return dict(job)
+
+
+STEM_ORDER = ["drums", "bass", "other", "vocals", "guitar", "piano", "instrumental"]
+
+
+def job_from_disk(job_id: str) -> dict | None:
+    """Rebuild a finished job after a server restart from the files it left."""
+    if not re.fullmatch(r"[0-9a-f]{12}", job_id):
+        return None
+    job_dir = JOBS_DIR / job_id
+    if not (job_dir / "original.wav").is_file():
+        return None
+    stems = [s for s in STEM_ORDER if (job_dir / f"{s}.wav").is_file()]
+    if not stems:
+        return None
+    analysis = None
+    if (job_dir / "analysis.json").is_file():
+        try:
+            analysis = json.loads((job_dir / "analysis.json").read_text())
+        except ValueError:
+            pass
+    info = sf.info(job_dir / "original.wav")
+    return {"id": job_id, "status": "done", "progress": 1.0, "stems": stems,
+            "analysis": analysis, "duration": round(info.duration, 2)}
 
 
 def stem_path(job_id: str, stem: str) -> Path:

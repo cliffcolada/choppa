@@ -696,6 +696,16 @@ async function init() {
     render();
   };
   $('btn-new').onclick = reset;
+  $('btn-studio').onclick = () => {
+    const h = new URLSearchParams({ job: state.jobId, mul: String(state.bpmMul || 1), title: state.title || '' });
+    const loop = looper.payload();
+    if (loop) {
+      h.set('ls', String(loop.start));
+      h.set('le', String(loop.end));
+    }
+    player.stop();
+    chrome.tabs.create({ url: chrome.runtime.getURL(`studio.html#${h}`) });
+  };
   $('btn-retry').onclick = reset;
 
   document.addEventListener('keydown', (e) => {

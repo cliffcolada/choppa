@@ -1,0 +1,152 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Studio · Chrome Sampler</title>
+    <link rel="icon" href="icons/icon32.png" />
+    <link rel="stylesheet" href="studio.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">Chrome Sampler <span>Studio</span></div>
+      <div id="title" class="title">Loading…</div>
+      <div class="hdr-meta">
+        <label class="mini">BPM <input id="bpm" type="number" min="40" max="300" step="0.1" /></label>
+        <span class="mini">Key <b id="key">—</b></span>
+        <button id="play" class="play-btn" title="Play / stop (space)"></button>
+      </div>
+    </header>
+
+    <div id="error" class="error" hidden></div>
+
+    <main class="layout">
+      <div class="col">
+        <!-- ONE-SHOT -->
+        <section class="panel">
+          <div class="panel-h">
+            <h2>One-shot</h2>
+            <div id="stem-chips" class="chips"></div>
+          </div>
+          <div class="row">
+            <div class="seg" id="view-seg">
+              <button class="seg-btn" data-view="loop">From loop</button>
+              <button class="seg-btn on" data-view="track">Whole track</button>
+            </div>
+            <button id="hit-prev" class="ghost small" title="Previous hit">◂ Hit</button>
+            <button id="hit-next" class="ghost small" title="Next hit">Hit ▸</button>
+            <label class="check"><input type="checkbox" id="reverse" /> Reverse</label>
+            <button id="os-play" class="key-btn" title="Preview one-shot (P)"></button>
+          </div>
+          <div class="wave-wrap">
+            <canvas id="os-wave"></canvas>
+            <div id="os-loading" class="loading">Loading stem…</div>
+          </div>
+          <p id="os-info" class="hint"></p>
+        </section>
+
+        <!-- SEQUENCER -->
+        <section class="panel">
+          <div class="panel-h">
+            <h2>Sequencer</h2>
+            <span id="seq-status" class="status"></span>
+          </div>
+          <div class="row">
+            <div class="seg wide" id="mode-seg">
+              <button class="seg-btn on" data-mode="rhythm">Rhythm</button>
+              <button class="seg-btn" data-mode="melody">Melody</button>
+              <button class="seg-btn" data-mode="chords">Chords</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="chips" id="pattern-chips"></div>
+          </div>
+          <div class="row">
+            <span class="lbl">Bars</span>
+            <div class="seg" id="bars-seg">
+              <button class="seg-btn" data-bars="1">1</button>
+              <button class="seg-btn on" data-bars="2">2</button>
+              <button class="seg-btn" data-bars="4">4</button>
+            </div>
+            <span class="lbl">Length</span>
+            <div class="seg" id="len-seg">
+              <button class="seg-btn" data-len="short">Short</button>
+              <button class="seg-btn on" data-len="mixed">Mixed</button>
+              <button class="seg-btn" data-len="long">Long</button>
+            </div>
+          </div>
+          <div class="row">
+            <button id="generate" class="primary grow">Generate</button>
+            <button id="clear" class="ghost">Clear</button>
+          </div>
+          <div class="roll-wrap"><canvas id="roll"></canvas></div>
+          <p class="hint">Click to add a note, drag right to lengthen, click a note to remove it. Drag in the lower lane to set velocity.</p>
+          <div class="knobs">
+            <label class="knob">Swing <input type="range" id="swing" min="0" max="100" value="0" /><output></output></label>
+            <label class="knob">Humanize <input type="range" id="humanize" min="0" max="100" value="0" /><output></output></label>
+            <div class="knob">
+              Pitch
+              <div class="stepper">
+                <button id="pitch-down" class="ghost small">−</button>
+                <output id="pitch-out">0</output>
+                <button id="pitch-up" class="ghost small">+</button>
+              </div>
+            </div>
+            <label class="knob">Level <input type="range" id="level" min="0" max="100" value="80" /><output></output></label>
+          </div>
+        </section>
+      </div>
+
+      <div class="col side">
+        <!-- FX -->
+        <section class="panel">
+          <div class="panel-h"><h2>FX</h2></div>
+          <div class="fx" data-fx="filter">
+            <label class="fx-h"><input type="checkbox" /> Filter</label>
+            <label class="knob">Cutoff <input type="range" data-p="cutoff" min="0" max="100" value="70" /><output></output></label>
+            <label class="knob">Resonance <input type="range" data-p="res" min="0" max="100" value="20" /><output></output></label>
+          </div>
+          <div class="fx" data-fx="drive">
+            <label class="fx-h"><input type="checkbox" /> Drive</label>
+            <label class="knob">Amount <input type="range" data-p="amount" min="0" max="100" value="35" /><output></output></label>
+          </div>
+          <div class="fx" data-fx="crush">
+            <label class="fx-h"><input type="checkbox" /> Bitcrush</label>
+            <label class="knob">Amount <input type="range" data-p="amount" min="0" max="100" value="40" /><output></output></label>
+          </div>
+          <div class="fx" data-fx="delay">
+            <label class="fx-h"><input type="checkbox" /> Delay</label>
+            <div class="knob">
+              Time
+              <div class="seg tiny" data-p="time">
+                <button class="seg-btn" data-v="1/16">1/16</button>
+                <button class="seg-btn on" data-v="1/8">1/8</button>
+                <button class="seg-btn" data-v="3/16">3/16</button>
+                <button class="seg-btn" data-v="1/4">1/4</button>
+              </div>
+            </div>
+            <label class="knob">Feedback <input type="range" data-p="feedback" min="0" max="100" value="40" /><output></output></label>
+            <label class="knob">Mix <input type="range" data-p="mix" min="0" max="100" value="30" /><output></output></label>
+          </div>
+          <div class="fx" data-fx="reverb">
+            <label class="fx-h"><input type="checkbox" /> Reverb</label>
+            <label class="knob">Size <input type="range" data-p="size" min="0" max="100" value="45" /><output></output></label>
+            <label class="knob">Mix <input type="range" data-p="mix" min="0" max="100" value="25" /><output></output></label>
+          </div>
+        </section>
+
+        <!-- EXPORT -->
+        <section class="panel">
+          <div class="panel-h"><h2>Export</h2></div>
+          <div class="export">
+            <button id="exp-wav" class="primary">Loop WAV</button>
+            <button id="exp-midi" class="ghost">MIDI</button>
+            <button id="exp-shot" class="ghost">One-shot WAV</button>
+          </div>
+          <p id="exp-info" class="hint">Loops are rendered with FX and wrap their tails round to the start, so they loop seamlessly.</p>
+        </section>
+      </div>
+    </main>
+
+    <script type="module" src="studio.js"></script>
+  </body>
+</html>
