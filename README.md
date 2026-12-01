@@ -35,8 +35,8 @@ brew install python ffmpeg node
 **1. Download the code**
 
 ```bash
-git clone https://github.com/OWNER/REPO.git
-cd REPO
+git clone https://github.com/cliffcolada/choppa.git
+cd choppa
 ```
 
 Or click **Code → Download ZIP** on GitHub and unzip it.
