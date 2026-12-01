@@ -1,6 +1,6 @@
 # Third-party notices
 
-Chrome Sampler's own code is MIT-licensed (see `LICENSE`). It relies on the
+The code in this repository is MIT-licensed (see `LICENSE`). It relies on the
 following projects, each under its own licence.
 
 ## Bundled in this repository
