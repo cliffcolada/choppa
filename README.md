@@ -1,8 +1,8 @@
-# Chop'd
+# Choppa
 
 A Chrome extension for sampling music from YouTube. You can split a whole track, or a section you record, into stems (vocals, drums, bass, guitar, piano and other). It also detects the BPM and key, gives each stem a waveform you can scrub through, cuts bar-length loops on the beat, and lets you download the ones you want as WAV files. A built-in **Studio** lets you chop one-shots, sequence them into new patterns and add FX.
 
-<p align="center"><img src="docs/screenshot.png" width="360" alt="Chop'd side panel showing six stems with waveforms"></p>
+<p align="center"><img src="docs/screenshot.png" width="360" alt="Choppa side panel showing six stems with waveforms"></p>
 
 Stem splitting uses [Demucs](https://github.com/facebookresearch/demucs), Meta's open-source source-separation model. It runs in a small server **on your own machine**, so nothing is uploaded to anyone.
 
@@ -61,9 +61,9 @@ The first split with each model downloads its weights (about 80 MB).
 1. Go to `chrome://extensions`
 2. Turn on **Developer mode** (top right)
 3. Click **Load unpacked** and choose the `extension` folder
-4. Pin **Chop'd** to your toolbar
+4. Pin **Choppa** to your toolbar
 
-Click the toolbar icon to open Chop'd in the **side panel** next to the page. It stays open while you browse, and you can drag its left edge to make it wider. The header shows a green light when it can reach the server.
+Click the toolbar icon to open Choppa in the **side panel** next to the page. It stays open while you browse, and you can drag its left edge to make it wider. The header shows a green light when it can reach the server.
 
 ## Usage
 
@@ -86,7 +86,7 @@ Click the toolbar icon to open Chop'd in the **side panel** next to the page. It
 7. To make a loop, pick **Loop: 1 / 2 / 4 / 8 bars**. The loop snaps to the bar you're at and plays round and round. The highlighted area on the waveforms shows it.
    - Click a waveform outside the loop to move it to that bar, or use `[` and `]` to step a bar at a time.
    - If the loop starts on the wrong beat (e.g. beat 3 instead of 1), use **−1 beat** / **+1 beat** to shift it.
-8. Download single stems with **WAV**, or use **Download all**. With a loop on, the buttons read **LOOP** and **Download loops**, and you get just the looped bars, cut exactly on the beat. Files go to `Downloads/Chop'd/<track title>/`, named like `Track - drums - 124bpm Am - 4 bars.wav`.
+8. Download single stems with **WAV**, or use **Download all**. With a loop on, the buttons read **LOOP** and **Download loops**, and you get just the looped bars, cut exactly on the beat. Files go to `Downloads/Choppa/<track title>/`, named like `Track - drums - 124bpm Am - 4 bars.wav`.
 
 ### Studio
 

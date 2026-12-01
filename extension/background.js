@@ -206,7 +206,7 @@ async function downloadStem(stem, loop) {
   const range = loop ? `?start=${loop.start}&end=${loop.end}` : '';
   await chrome.downloads.download({
     url: `${SERVER}/jobs/${state.jobId}/${stem}.wav${range}`,
-    filename: `Chop'd/${folder}/${folder} - ${stem}${suffix}.wav`,
+    filename: `Choppa/${folder}/${folder} - ${stem}${suffix}.wav`,
     saveAs: false,
   });
 }

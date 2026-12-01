@@ -95,7 +95,7 @@ async function download(blob, name) {
   const url = URL.createObjectURL(blob);
   const folder = sanitize(R.title);
   try {
-    await chrome.downloads.download({ url, filename: `Chop'd/${folder}/${folder} - ${name}`, saveAs: false });
+    await chrome.downloads.download({ url, filename: `Choppa/${folder}/${folder} - ${name}`, saveAs: false });
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }

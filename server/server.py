@@ -1,5 +1,5 @@
 """
-Chop'd – local stem-separation server.
+Choppa – local stem-separation server.
 
 Two ways to get audio in:
   * POST /separate      – a WAV recorded by the extension (tab capture)
@@ -64,7 +64,7 @@ def pick_device() -> str:
 
 DEVICE = pick_device()
 
-app = FastAPI(title="Chop'd")
+app = FastAPI(title="Choppa")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -533,5 +533,5 @@ if __name__ == "__main__":
     import uvicorn
 
     resume_unfinished()
-    print(f"Chop'd server on http://{HOST}:{PORT} (device: {DEVICE})")
+    print(f"Choppa server on http://{HOST}:{PORT} (device: {DEVICE})")
     uvicorn.run(app, host=HOST, port=PORT)

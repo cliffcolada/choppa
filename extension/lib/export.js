@@ -43,7 +43,7 @@ function vlq(n) {
 }
 
 // notes: [{tick, dur, pitch, vel}] (vel 1–127)
-export function encodeMidi(notes, { bpm, ppq = 96, name = "Chop'd" }) {
+export function encodeMidi(notes, { bpm, ppq = 96, name = 'Choppa' }) {
   const events = [];
   for (const n of notes) {
     events.push({ t: n.tick, d: [0x90, n.pitch, n.vel] });
