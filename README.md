@@ -65,6 +65,29 @@ The first split with each model downloads its weights (about 80 MB).
 
 Click the toolbar icon to open Choppa in the **side panel** next to the page. It stays open while you browse, and you can drag its left edge to make it wider. The header shows a green light when it can reach the server.
 
+## Updating
+
+Choppa doesn't update itself. To get a new version, update both the extension and the server.
+
+**1. Get the new code**
+
+If you used `git clone`:
+
+```bash
+cd choppa
+git pull
+```
+
+If you downloaded the ZIP, download the new one and copy its contents **over** your existing `choppa` folder, replacing files when asked. Don't delete the old folder first: it holds the server's Python setup (`server/.venv`) and your saved splits (`server/jobs`).
+
+**2. Restart the server.** Press Ctrl+C in its terminal, then run `./run.sh` again.
+
+**3. Reload the extension.** Go to `chrome://extensions` and click the reload icon on **Choppa**. The version number in the side panel shows which version you're on.
+
+You don't need to run `./setup.sh` again unless the release notes say so. If you start fresh in a new folder instead, run `./setup.sh` there, then remove the old Choppa from `chrome://extensions` and use **Load unpacked** on the new `extension` folder.
+
+Always update both parts: a new extension with an old server can't use new features (for example, the Chords tab needs the v0.8 server).
+
 ## Usage
 
 1. Open a video on YouTube and click the extension.
