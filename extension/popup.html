@@ -31,6 +31,16 @@
       <button id="btn-go" class="primary">Split stems</button>
     </section>
 
+    <!-- waiting for the toolbar icon click (Chrome's permission rule) -->
+    <section id="view-armed" hidden>
+      <div class="armed">
+        <span class="armed-arrow">↗</span>
+        <div>Click the <b>Chrome Sampler</b> icon in the toolbar to start recording this tab.</div>
+      </div>
+      <p class="hint">Chrome only lets an extension record a tab after you click its icon on that tab. Recording starts the moment you click it.</p>
+      <button id="btn-disarm" class="ghost">Cancel</button>
+    </section>
+
     <!-- recording -->
     <section id="view-recording" hidden>
       <div class="rec"><span class="dot"></span> REC <span id="timer">0:00</span></div>

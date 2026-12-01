@@ -85,7 +85,7 @@ button.primary {
 button.primary:hover:not(:disabled) { background: #e2fb7a; border-color: #e2fb7a; }
 button.ghost { background: transparent; }
 button.small { padding: 5px 10px; font: 400 10px var(--font); }
-.row button.ghost, #btn-cancel, #btn-abort, #btn-retry {
+.row button.ghost, #btn-cancel, #btn-abort, #btn-retry, #btn-disarm {
   font: 500 10px var(--font); text-transform: uppercase; letter-spacing: 1px; padding: 11px;
 }
 .hint { margin: 0; font-size: 10.5px; line-height: 1.6; color: var(--muted); }
@@ -200,3 +200,12 @@ button.small { padding: 5px 10px; font: 400 10px var(--font); }
   .loop-row { gap: 6px; }
   .loopbar .unit { display: none; }
 }
+
+/* waiting for the icon click */
+.armed {
+  display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 8px;
+  background: var(--screen); border: 1px solid var(--accent); font: 500 12px/1.5 var(--font);
+}
+.armed b { color: var(--accent); font-weight: 700; }
+.armed-arrow { font: 700 22px/1 var(--font); color: var(--accent); animation: nudge 1.2s ease-in-out infinite; }
+@keyframes nudge { 50% { transform: translate(3px, -3px); } }

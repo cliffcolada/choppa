@@ -2,12 +2,32 @@
 
 const SERVER = 'http://127.0.0.1:8765';
 
-// Clicking the toolbar icon opens the side panel (and, as an extension
-// invocation, lets us capture that tab's audio).
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+// We open the side panel ourselves from the icon click instead of letting
+// Chrome do it (openPanelOnActionClick): Chrome's version swallows the click,
+// so the extension is never "invoked" on the tab and tab capture is refused.
+// A real action click grants activeTab for that tab, which tabCapture needs.
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+
+chrome.action.onClicked.addListener((tab) => {
+  // Must run straight away, inside the click's user gesture.
+  chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+  onIconClick(tab);
+});
+
+// If the panel is waiting for permission ("armed"), the icon click starts
+// recording this tab right away.
+async function onIconClick(tab) {
+  const state = await getState();
+  if (state.status !== 'armed') return;
+  try {
+    await startRecording({ tabId: tab.id, title: tab.title || state.title, model: state.model });
+  } catch (e) {
+    await setState({ status: 'error', error: `Couldn't record this tab: ${e.message}` });
+  }
+}
 
 const DEFAULT_STATE = {
-  status: 'idle', // idle | recording | uploading | processing | done | error
+  status: 'idle', // idle | armed | recording | uploading | processing | done | error
   source: null, // 'youtube' | 'recording'
   tabId: null,
   title: '',
@@ -187,6 +207,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const handlers = {
     getState: () => getState(),
     start: () => startRecording(msg),
+    arm: () => setState({ ...DEFAULT_STATE, status: 'armed', tabId: msg.tabId, title: msg.title, model: msg.model }),
     grab: () => grabFromYouTube(msg),
     stop: () => stopRecording(),
     cancel: () => cancelRecording(),

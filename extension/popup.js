@@ -75,7 +75,7 @@ function showError(e) {
 // ----------------------------------------------------------------- render ---
 
 function show(view) {
-  for (const v of ['idle', 'recording', 'processing', 'done', 'error']) {
+  for (const v of ['idle', 'armed', 'recording', 'processing', 'done', 'error']) {
     $(`view-${v}`).hidden = v !== view;
   }
 }
@@ -104,6 +104,9 @@ function render() {
       show('done');
       if (renderedStatus !== 'done') player.load(s);
       renderMeta();
+      break;
+    case 'armed':
+      show('armed');
       break;
     case 'error':
       show('error');
@@ -636,13 +639,8 @@ async function refreshTab() {
   setMode(localStorage.getItem('mode') || 'full', videoUrl);
 }
 
-function friendlyStartError(e) {
-  if (/invoked|activeTab|permission|cannot be captured/i.test(e.message || '')) {
-    return new Error(
-      'Chrome only lets the extension record a tab after you click its toolbar icon on that tab. Click the Chrome Sampler icon, then hit Start recording again.'
-    );
-  }
-  return e;
+function isPermissionError(e) {
+  return /invoked|activeTab|permission|cannot be captured/i.test(e?.message || '');
 }
 
 async function init() {
@@ -677,8 +675,19 @@ async function init() {
           : await send('start', { tabId: tab.id, title: tab.title, model });
       render();
     } catch (e) {
-      showError(friendlyStartError(e));
+      if (mode === 'record' && isPermissionError(e)) {
+        // Wait for the toolbar icon click, which Chrome accepts as permission.
+        state = await send('arm', { tabId: tab.id, title: tab.title, model });
+        render();
+      } else {
+        showError(e);
+      }
     }
+  };
+
+  $('btn-disarm').onclick = async () => {
+    state = await send('cancel');
+    render();
   };
 
   // --- recording / processing ---

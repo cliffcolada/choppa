@@ -74,7 +74,7 @@ Click the toolbar icon to open Chrome Sampler in the **side panel** next to the 
    - **6 stems**: adds guitar and piano
 3. Under **Get the audio**, pick one:
    - **Whole track**: hit **Split stems**. The audio comes straight from YouTube, so you don't need to play it.
-   - **Record a section**: hit **Start recording**, play the part you want on the page, then hit **Stop & split**. The panel stays open while you play the page. This also works on sites other than YouTube. If Chrome refuses to record, click the toolbar icon on that tab first: Chrome only allows tab recording after you've clicked the extension on that tab.
+   - **Record a section**: hit **Start recording**, play the part you want on the page, then hit **Stop & split**. The panel stays open while you play the page. This also works on sites other than YouTube. Chrome only allows recording a tab after you've clicked the extension's toolbar icon on that tab. If you opened the panel from a different tab, the panel asks you to click the icon, and recording starts the moment you do.
 4. Watch the progress, or close the panel; the icon shows a tick when it's done.
 5. In the player:
    - Click or drag any waveform to jump to that point.
